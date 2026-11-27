@@ -50,7 +50,8 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -days 1 -subj "/CN=Fake"
           python3 -c 'import plistlib; d={"Entitlements":{"aps-environment":"production","com.apple.developer.team-identifier":"0000000000","application-identifier":"0000000000.org.qarikg689.Telegram"},"TeamIdentifier":["0000000000"],"AppIDName":"Telegram","ApplicationIdentifierPrefix":["0000000000"],"UUID":"00000000-0000-0000-0000-000000000000"}; open("fake.plist","wb").write(plistlib.dumps(d))'
           openssl smime -sign -in fake.plist -out fake-codesigning/profiles/Telegram.mobileprovision -signer fake.crt -inkey fake.key -outform DER -nodetach
-          python3 -c 'import re; p="build-system/Make/BuildConfiguration.py"; s=open(p).read(); s=re.sub(r"f?[\"\x27][^\"\x27]*\{name\}\.mobileprovision[\"\x27]|[\"\x27]%s\.mobileprovision[\"\x27]\s*%\s*name", "\"Telegram.mobileprovision\"", s); open(p,"w").write(s)'
+          python3 -c 'import re; p="build-system/Make/BuildConfiguration.py"; s=open(p).read(); s=re.sub(r"f?[\"\x27][^\"\x27]*\.mobileprovision[\"\x27](\s*%\s*\w+)?", "\"Telegram.mobileprovision\"", s); open(p,"w").write(s)'
+
 
 
 
