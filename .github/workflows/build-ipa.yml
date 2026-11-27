@@ -54,7 +54,7 @@ jobs:
             --disableExtensions \
             --disableProvisioningProfiles
           
-          xcodebuild -workspace Telegram.xcworkspace \
+          xcodebuild -project Telegram/Telegram.xcodeproj -scheme Telegram \
             -scheme Telegram \
             -configuration Release \
             -sdk iphoneos \
