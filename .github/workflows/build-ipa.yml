@@ -55,7 +55,7 @@ jobs:
             --disableProvisioningProfiles
           
           xcodebuild -project Telegram/Telegram.xcodeproj -scheme Telegram \
-            -scheme Telegram \
+
             -configuration Release \
             -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO \
