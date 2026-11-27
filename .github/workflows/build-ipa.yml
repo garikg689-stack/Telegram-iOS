@@ -11,8 +11,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      - name: Init Submodules from Official Repo
+        run: |
+          sed -i '' 's|\.\./|https://github.com|g' .gitmodules
+          git submodule sync --recursive
+          git submodule update --init --recursive
 
       - name: Select Xcode 26
         run: |
