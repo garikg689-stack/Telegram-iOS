@@ -46,13 +46,15 @@ jobs:
           fi
           echo "Using config: $CONFIG_PATH"
 
+          mkdir -p fake-codesigning/profiles fake-codesigning/certs
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath="$CONFIG_PATH" \
-            --codesigningInformationPath="" \
+            --codesigningInformationPath="$PWD/fake-codesigning" \
             --buildNumber=10000 \
             --configuration=release_arm64
+
 
           cp bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
 
