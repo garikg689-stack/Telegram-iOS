@@ -18,10 +18,17 @@ jobs:
       - name: Build Telegram IPA
         run: |
           mkdir -p build_output
+          CONFIG_PATH="build-system/template_minimal_development_configuration.json"
+          if [ ! -f "$CONFIG_PATH" ]; then
+            CONFIG_PATH=$(find build-system -name "*configuration*.json" | head -n 1)
+          fi
+          echo "Using config: $CONFIG_PATH"
+
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             generateProject \
-            --configurationPath=build-system/template_minimal_development_configuration.json \
+            --configurationPath="$CONFIG_PATH" \
+            --xcodeManagedCodesigning \
             --disableExtensions \
             --disableProvisioningProfiles
           
