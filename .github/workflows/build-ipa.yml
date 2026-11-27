@@ -56,12 +56,6 @@ jobs:
             openssl smime -sign -in "fake-$name.plist" -out "fake-codesigning/profiles/$name.mobileprovision" -signer fake.crt -inkey fake.key -outform DER -nodetach
 
           done
-
-       
-          openssl smime -sign -in fake.plist -out fake-codesigning/profiles/fake.mobileprovision -signer fake.crt -inkey fake.key -outform DER -nodetach
-
-
-
           
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
