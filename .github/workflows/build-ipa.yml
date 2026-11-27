@@ -46,12 +46,12 @@ jobs:
           fi
           echo "Using config: $CONFIG_PATH"
 
-          mkdir -p fake-codesigning/profiles fake-codesigning/certs
+                    mkdir -p fake-codesigning/profiles fake-codesigning/certs
           openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -days 1 -subj "/CN=Fake"
           python3 -c 'import plistlib; d={"Entitlements":{"aps-environment":"production","com.apple.developer.team-identifier":"0000000000","application-identifier":"0000000000.org.qarikg689.Telegram"},"TeamIdentifier":["0000000000"],"AppIDName":"Telegram","ApplicationIdentifierPrefix":["0000000000"],"UUID":"00000000-0000-0000-0000-000000000000"}; open("fake.plist","wb").write(plistlib.dumps(d))'
           openssl smime -sign -in fake.plist -out fake-codesigning/profiles/Telegram.mobileprovision -signer fake.crt -inkey fake.key -outform DER -nodetach
-          find . -type f \( -name "BUILD" -o -name "*.bzl" -o -name "*.py" \) -exec python3 -c 'import sys, re; p=sys.argv[1]; s=open(p).read(); ns=re.sub(r"f?[\"\x27][^\"\x27\s]*\.mobileprovision[\"\x27](\s*%\s*\w+)?", "\"Telegram.mobileprovision\"", s); open(p,"w").write(ns) if ns!=s else None' {} +
-
+          find Telegram submodules -type f \( -name "BUILD" -o -name "*.bzl" \) -exec python3 -c 'import sys, re; p=sys.argv[1]; s=open(p).read(); ns=re.sub(r"f?[\"\x27][^\"\x27\s]*\.mobileprovision[\"\x27]", "\"Telegram.mobileprovision\"", s); open(p,"w").write(ns) if ns!=s else None' {} +
+          python3 -c 'import re; p="Telegram/BUILD"; s=open(p).read(); open(p,"w").write(re.sub(r"provisioning_profile\s*=\s*\"[^\"]+\"", "provisioning_profile = \"@build_configuration//provisioning:Telegram.mobileprovision\"", s))'
 
 
 
