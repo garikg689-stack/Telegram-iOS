@@ -47,7 +47,8 @@ jobs:
           echo "Using config: $CONFIG_PATH"
 
                     mkdir -p fake-codesigning/profiles fake-codesigning/certs
-                              printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com"><plist version="1.0"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string><key>com.apple.developer.team-identifier</key><string>0000000000</string></dict><key>TeamIdentifier</key><array><string>0000000000</string></array><key>AppIDName</key><string>Telegram</string><key>ApplicationIdentifierPrefix</key><array><string>0000000000</string></array><key>UUID</key><string>00000000-0000-0000-0000-000000000000</string></dict></plist>' > fake.plist
+                                        printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com"><plist version="1.0"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string><key>com.apple.developer.team-identifier</key><string>0000000000</string><key>application-identifier</key><string>0000000000.org.qarikg689.Telegram</string></dict><key>TeamIdentifier</key><array><string>0000000000</string></array><key>AppIDName</key><string>Telegram</string><key>ApplicationIdentifierPrefix</key><array><string>0000000000</string></array><key>UUID</key><string>00000000-0000-0000-0000-000000000000</string></dict></plist>' > fake.plist
+
           openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -days 1 -subj "/CN=Fake"
           openssl smime -sign -in fake.plist -out fake-codesigning/profiles/fake.mobileprovision -signer fake.crt -inkey fake.key -outform DER -nodetach
 
