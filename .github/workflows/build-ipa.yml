@@ -27,9 +27,7 @@ jobs:
           mkdir -p build_output
           INSTALLED_XCODE=$(xcodebuild -version | head -n 1 | awk '{print $2}')
           echo "Installed Xcode: $INSTALLED_XCODE"
-          grep -rl '"xcode": "26.0"' build-system/ | xargs sed -i '' "s/\"xcode\": \"26.0\"/\"xcode\": \"$INSTALLED_XCODE\"/g" || true
-          grep -rl "'26.0'" build-system/ | xargs sed -i '' "s/'26.0'/'$INSTALLED_XCODE'/g" || true
-          grep -rl '"26.0"' build-system/ | xargs sed -i '' "s/\"26.0\"/\"$INSTALLED_XCODE\"/g" || true
+          find . -maxdepth 3 \( -name "*.json" -o -name "*.py" \) -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
 
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
           if [ ! -f "$CONFIG_PATH" ]; then
