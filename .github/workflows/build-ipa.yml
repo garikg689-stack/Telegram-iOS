@@ -46,7 +46,11 @@ jobs:
           fi
           echo "Using config: $CONFIG_PATH"
 
-          mkdir -p fake-codesigning/profiles fake-codesigning/certs
+                    mkdir -p fake-codesigning/profiles fake-codesigning/certs
+                              printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com"><plist version="1.0"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string><key>com.apple.developer.team-identifier</key><string>0000000000</string></dict><key>TeamIdentifier</key><array><string>0000000000</string></array></dict></plist>' > fake-codesigning/profiles/fake.mobileprovision
+
+
+          
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
