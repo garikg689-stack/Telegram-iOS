@@ -14,7 +14,7 @@ jobs:
 
       - name: Init Submodules from Official Repo
         run: |
-          git config --global url."https://github.com".insteadOf "https://github.com"
+          python3 -c 's = open(".gitmodules").read().replace("../", "https://github.com"); open(".gitmodules", "w").write(s)'
           git submodule sync --recursive
           git submodule update --init --recursive
 
