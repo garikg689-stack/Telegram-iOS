@@ -56,8 +56,11 @@ jobs:
 
 
 
-
+          openssl smime -sign -in fake.plist -out fake-codesigning/profiles/Telegram.mobileprovision -signer fake.crt -inkey fake.key -outform DER -nodetach
+          find . -type f \( -name "BUILD" -o -name "*.bzl" -o -name "*.py" \) -exec python3 -c 'import sys, re; p=sys.argv[1]; s=open(p).read(); ns=re.sub(r"f?[\"\x27][^\"\x27\s]*\.mobileprovision[\"\x27](\s*%\s*\w+)?", "\"Telegram.mobileprovision\"", s); open(p,"w").write(ns) if ns!=s else None' {} +
+          python3 -c 'import re; p="Telegram/BUILD"; s=open(p).read(); open(p,"w").write(re.sub(r"provisioning_profile\s*=\s*\"[^\"]+\"", "provisioning_profile = \"@build_configuration//provisioning:Telegram.mobileprovision\"", s))'
           python3 build-system/Make/Make.py \
+          
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath="$CONFIG_PATH" \
