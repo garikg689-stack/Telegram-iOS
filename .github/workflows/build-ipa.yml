@@ -14,7 +14,7 @@ jobs:
 
       - name: Init Submodules from Official Repo
         run: |
-          sed -i '' 's|\.\./|https://github.com|g' .gitmodules
+          git config --global url."https://github.com".insteadOf "https://github.com"
           git submodule sync --recursive
           git submodule update --init --recursive
 
