@@ -48,25 +48,14 @@ jobs:
 
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
-            generateProject \
+            build \
             --configurationPath="$CONFIG_PATH" \
-            --xcodeManagedCodesigning \
-            --disableExtensions \
-            --disableProvisioningProfiles
-          
-          xcodebuild -project Telegram/Telegram.xcodeproj -scheme Telegram \
+            --codesigningInformationPath="" \
+            --buildNumber=10000 \
+            --configuration=release_arm64
 
-            -configuration Release \
-            -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            BUILD_DIR="$PWD/build_output" \
-            build
-          
-          mkdir -p Payload
-          cp -r build_output/Release-iphoneos/Telegram.app Payload/
-          zip -r Telegram-Custom.ipa Payload
+          cp bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
+
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
