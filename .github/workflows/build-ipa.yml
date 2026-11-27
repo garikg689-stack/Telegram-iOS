@@ -15,6 +15,11 @@ jobs:
 
       - name: Init Submodules from Official Repo
         run: |
+        git submodule init
+git config submodule.submodules/TgVoipWebrtc/tgcalls.url https://github.com/ali-fareed/tgcalls.git
+git config submodule.submodules/rlottie/rlottie.url https://github.com/ali-fareed/rlottie.git
+git submodule update --init --recursive
+
           git submodule set-url submodules/TgVoipWebrtc/tgcalls https://github.com
           git submodule set-url submodules/rlottie/rlottie https://github.com
           git submodule sync --recursive
