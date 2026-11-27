@@ -14,10 +14,8 @@ jobs:
 
       - name: Select Xcode 26
         run: |
-          ls -la /Applications/ | grep Xcode
           XCODE_26=$(find /Applications -maxdepth 1 -name "Xcode*26*.app" | head -n 1)
           if [ -n "$XCODE_26" ]; then
-            echo "Selecting $XCODE_26"
             sudo xcode-select -s "$XCODE_26/Contents/Developer"
           else
             sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -27,6 +25,12 @@ jobs:
       - name: Build Telegram IPA
         run: |
           mkdir -p build_output
+          INSTALLED_XCODE=$(xcodebuild -version | head -n 1 | awk '{print $2}')
+          echo "Installed Xcode: $INSTALLED_XCODE"
+          grep -rl '"xcode": "26.0"' build-system/ | xargs sed -i '' "s/\"xcode\": \"26.0\"/\"xcode\": \"$INSTALLED_XCODE\"/g" || true
+          grep -rl "'26.0'" build-system/ | xargs sed -i '' "s/'26.0'/'$INSTALLED_XCODE'/g" || true
+          grep -rl '"26.0"' build-system/ | xargs sed -i '' "s/\"26.0\"/\"$INSTALLED_XCODE\"/g" || true
+
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
           if [ ! -f "$CONFIG_PATH" ]; then
             CONFIG_PATH=$(find build-system -name "*configuration*.json" | head -n 1)
