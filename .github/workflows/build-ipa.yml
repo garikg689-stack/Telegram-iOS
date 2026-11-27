@@ -48,14 +48,19 @@ jobs:
 
            mkdir -p fake-codesigning/profiles fake-codesigning/certs
           openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -days 1 -subj "/CN=Fake"
+
           python3 -c '
-          import plistlib, subprocess
+          import plistlib, subprocess, datetime
+          now = datetime.datetime.now(datetime.timezone.utc)
+          exp = now + datetime.timedelta(days=365)
           names = {"Telegram": "", "Share": ".Share", "Widget": ".Widget", "NotificationService": ".NotificationService", "NotificationContent": ".NotificationContent", "Intents": ".SiriIntents", "BroadcastUpload": ".BroadcastUpload"}
           for k, suf in names.items():
-              d = {"Entitlements": {"aps-environment": "production", "com.apple.developer.team-identifier": "0000000000", "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}"}, "TeamIdentifier": ["0000000000"], "AppIDName": k, "ApplicationIdentifierPrefix": ["0000000000"], "UUID": "00000000-0000-0000-0000-000000000000"}
+              d = {"Entitlements": {"aps-environment": "production", "com.apple.developer.team-identifier": "0000000000", "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}"}, "TeamIdentifier": ["0000000000"], "AppIDName": k, "ApplicationIdentifierPrefix": ["0000000000"], "UUID": "00000000-0000-0000-0000-000000000000", "CreationDate": now, "ExpirationDate": exp, "Name": k, "ProvisionsAllDevices": True, "DeveloperCertificates": [open("fake.crt","rb").read()]}
               open("fake.plist", "wb").write(plistlib.dumps(d))
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.crt", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
+
+        
 
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
