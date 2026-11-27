@@ -51,11 +51,16 @@ jobs:
           for name in Telegram Share Widget NotificationService NotificationContent Intents; do
             suffix=""
             [ "$name" != "Telegram" ] && suffix=".$name"
-            printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com"><plist version="1.0"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string><key>com.apple.developer.team-identifier</key><string>0000000000</string><key>application-identifier</key><string>0000000000.org.qarikg689.Telegram%s</string></dict><key>TeamIdentifier</key><array><string>0000000000</string></array><key>AppIDName</key><string>%s</string><key>ApplicationIdentifierPrefix</key><array><string>0000000000</string></array><key>UUID</key><string>00000000-0000-0000-0000-000000000000</string></dict></plist>' "$suffix" "$name" > "fake-$name.plist"
+            printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com"><plist version="1.0">\<dict><key>Entitlements</key><dict><key>aps-environment</key>
+            <string>production</string><key>com.apple.developer.team-identifier</key><string>0000000000</string><key>application-identifier</key><string>0000000000.org.qarikg689.Telegram%s</string></dict>
+            <key>TeamIdentifier</key><array><string>0000000000</string></array>
+            <key>AppIDName</key><string>%s</string><key>ApplicationIdentifierPrefix</key><array><string>0000000000</string></array><key>UUID</key><string>00000000-0000-0000-0000-000000000000</string></dict></plist>' 
+            "$suffix" "$name" > "fake-$name.plist"
             openssl smime -sign -in "fake-$name.plist" -out "fake-codesigning/profiles/$name.mobileprovision" -signer fake.crt -inkey fake.key -outform DER -nodetach
           done
-          sed -i '' 's/"%s\.mobileprovision" % name/"Telegram.mobileprovision"/g' build-system/Make/BuildConfiguration.py
-
+          python3 -c 'p="build-system/Make/BuildConfiguration.py"; s=open(p).read(); open(p,"w").write(s.replace("f\"{name}
+          .mobileprovision\"","\"Telegram.mobileprovision\"").replace("f\x27{name}.mobileprovision\x27","\"Telegram.mobileprovision\"").
+          replace("\"%s.mobileprovision\" % name","\"Telegram.mobileprovision\""))'
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
