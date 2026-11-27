@@ -471,7 +471,7 @@ private final class StoryContainerScreenComponent: Component {
                 if !itemSetComponentView.allowsInteractiveGestures() {
                     return []
                 }
-                return [.left, .right]
+                return [.right]
             })
             self.addGestureRecognizer(horizontalPanRecognizer)
             
