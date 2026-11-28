@@ -46,8 +46,10 @@ jobs:
           fi
           echo "Using config: $CONFIG_PATH"
 
-           mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -days 1 -subj "/CN=Fake"
+          mkdir -p fake-codesigning/profiles fake-codesigning/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 1 -subj "/CN=Fake"
+          openssl x509 -inform DER -in fake.crt -out fake.pem
+
 
           python3 -c '
           import plistlib, subprocess, datetime
@@ -61,7 +63,8 @@ jobs:
 
 
               open("fake.plist", "wb").write(plistlib.dumps(d))
-              subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.crt", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
+              subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
+
           '
 
         
