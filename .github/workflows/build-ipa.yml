@@ -19,12 +19,12 @@ jobs:
           key: bazel-cache-${{ runner.os }}-v1
           restore-keys: |
             bazel-cache-${{ runner.os }}-
-
       - name: Init Submodules from Official Repo
         run: |
           git submodule init
-          git config submodule.submodules/TgVoipWebrtc/tgcalls.url https://github.com
-          git config submodule.submodules/rlottie/rlottie.url https://github.com
+          GH="https://github.com"
+          git config submodule.submodules/TgVoipWebrtc/tgcalls.url "$GH/ali-fareed/tgcalls.git"
+          git config submodule.submodules/rlottie/rlottie.url "$GH/ali-fareed/rlottie.git"
           git submodule update --init --recursive
 
       - name: Select Xcode 26
