@@ -58,7 +58,9 @@ final class CameraDevice {
         self.videoDevicePromise.set(.single(selectedDevice))
         
         if switchAudio {
-            self.audioDevice = AVCaptureDevice.default(for: .audio)
+             self.audioDevice = AVCaptureDevice.default(.builtInMicrophone, for: .audio, position: .unspecified) ?? AVCaptureDevice.default(for: .audio)
+
+            
         }
     }
     
