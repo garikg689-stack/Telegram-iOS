@@ -47,8 +47,16 @@ jobs:
           echo "Using config: $CONFIG_PATH"
 
           mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 1 -subj "/CN=Fake"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 1 -subj "/CN=Apple Development: Fake (0000000000)" -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature"
           openssl x509 -inform DER -in fake.crt -out fake.pem
+       
+
+          openssl pkcs12 -export -legacy -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234 || openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
+          security create-keychain -p 1234 build.keychain && security default-keychain -s build.keychain && security unlock-keychain -p 1234 build.keychain
+          security list-keychains -d user -s build.keychain login.keychain
+          security add-trusted-cert -d -r trustRoot -k build.keychain fake.pem && security import fake.p12 -k build.keychain -P 1234 -T /usr/bin/codesign && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k 1234 build.keychain && security find-identity -v -p codesigning
+
+
 
 
           python3 -c '
@@ -67,11 +75,7 @@ jobs:
 
           '
 
-          openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
-          security create-keychain -p 1234 build.keychain && security default-keychain -s build.keychain && security unlock-keychain -p 1234 build.keychain
-          security import fake.p12 -k build.keychain -P 1234 -T /usr/bin/codesign && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k 1234 build.keychain
-
-
+          
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
