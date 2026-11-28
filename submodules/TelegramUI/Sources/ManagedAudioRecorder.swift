@@ -175,10 +175,7 @@ final class ManagedAudioRecorderContext {
     private var audioLevelPeakUpdate: Double = 0.0
     
     private var recordingStateUpdateTimestamp: Double?
-    private var dspEnvelope: Float = 0.0
-private var dspLowPassState: Float = 0.0
-private var dspPrevInput: Float = 0.0
-
+   
     
     private var hasAudioSession = false
     private var audioSessionDisposable: Disposable?
@@ -634,7 +631,7 @@ private var dspPrevInput: Float = 0.0
                 self.audioBuffer.append(currentEncoderPacket.assumingMemoryBound(to: UInt8.self), count: currentEncoderPacketSize)
                 break
             } else {
-                self.applyVoiceCompressorAndEQ(samples: currentEncoderPacket.assumingMemoryBound(to: Int16.self), count: currentEncoderPacketSize / 2)
+                
 
                 self.processWaveformPreview(samples: currentEncoderPacket.assumingMemoryBound(to: Int16.self), count: currentEncoderPacketSize / 2)
                 
@@ -646,41 +643,6 @@ private var dspPrevInput: Float = 0.0
                     self.recordingState.set(.recording(duration: oggWriter.encodedDuration(), durationMediaTimestamp: timestamp))
                 }
             }
-                private func applyVoiceCompressorAndEQ(samples: UnsafeMutablePointer<Int16>, count: Int) {
-        let threshold: Float = 0.14
-        let ratio: Float = 3.8
-        let attackCoeff: Float = 0.03
-        let releaseCoeff: Float = 0.0012
-        let makeupGain: Float = 2.1
-
-        for i in 0 ..< count {
-            let raw = Float(samples[i]) / 32768.0
-
-            self.dspLowPassState += 0.06 * (raw - self.dspLowPassState)
-            let highDetail = raw - self.dspPrevInput
-            self.dspPrevInput = raw
-            let eqSample = raw + (self.dspLowPassState * 0.28) + (highDetail * 0.14)
-
-            let absVal = abs(eqSample)
-            if absVal > self.dspEnvelope {
-                self.dspEnvelope += attackCoeff * (absVal - self.dspEnvelope)
-            } else {
-                self.dspEnvelope += releaseCoeff * (absVal - self.dspEnvelope)
-            }
-
-            var gain: Float = 1.0
-            if self.dspEnvelope > threshold {
-                let over = self.dspEnvelope / threshold
-                gain = pow(over, (1.0 / ratio) - 1.0)
-            }
-
-            let boosted = eqSample * gain * makeupGain
-            let limited = tanh(boosted)
-
-            let outInt = Int32(max(-32767.0, min(32767.0, limited * 32767.0)))
-            samples[i] = Int16(outInt)
-        }
-    }
 
         }
     }
