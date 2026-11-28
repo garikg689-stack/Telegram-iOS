@@ -1743,7 +1743,7 @@ ios_application(
             ":ShareExtension",
             ":NotificationContentExtension",
             ":NotificationServiceExtension" + notificationServiceExtensionVersion,
-            ":IntentsExtension",
+            #":IntentsExtension",
             ":WidgetExtension",
             ":BroadcastUploadExtension",
         ],
