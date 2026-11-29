@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 150
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -52,14 +52,18 @@ jobs:
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
           echo "STEP 1: Generating self-signed cert..."
           mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)" -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)/OU=0000000000/O=Fake/C=US" -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature"
           openssl x509 -inform DER -in fake.crt -out fake.pem
-          openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
+          openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234 -legacy
 
-          echo "STEP 2: Importing cert to login keychain (no GUI prompt)..."
-          security unlock-keychain -p "" ~/Library/Keychains/login.keychain-db || true
-          security import fake.p12 -k ~/Library/Keychains/login.keychain-db -P 1234 -A
-          security find-identity -v -p codesigning
+          echo "STEP 2: Creating temporary keychain..."
+          security create-keychain -p "1234" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "1234" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import fake.p12 -k build.keychain -P "1234" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "1234" build.keychain
+          security find-identity -v -p codesigning build.keychain
 
           echo "STEP 3: Generating provisioning profiles..."
           python3 -c '
