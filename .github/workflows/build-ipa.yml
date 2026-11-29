@@ -79,7 +79,7 @@ jobs:
           OUT_BASE=$("$BAZEL_BIN" info output_base)
           echo "Output base: $OUT_BASE"
 
-          python3 -c '
+          OUT_BASE="$OUT_BASE" python3 -c '
           import glob, os
           out_base = os.environ["OUT_BASE"]
           for path in glob.glob(out_base + "/external/**/*", recursive=True):
@@ -99,7 +99,7 @@ jobs:
                               f.write(txt)
                   except Exception:
                       pass
-          ' OUT_BASE="$OUT_BASE"
+          '
 
           echo "STEP 3: Starting Make.py build..."
           python3 build-system/Make/Make.py \
