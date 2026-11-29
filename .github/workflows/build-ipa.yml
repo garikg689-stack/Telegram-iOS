@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 360
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -19,6 +19,7 @@ jobs:
           key: bazel-cache-${{ runner.os }}-v1
           restore-keys: |
             bazel-cache-${{ runner.os }}-
+
       - name: Init Submodules from Official Repo
         run: |
           git submodule init
@@ -38,6 +39,8 @@ jobs:
           xcodebuild -version
 
       - name: Build Telegram IPA
+        env:
+          PYTHONUNBUFFERED: "1"
         run: |
           mkdir -p build_output
           INSTALLED_XCODE=$(xcodebuild -version | head -n 1 | awk '{print $2}')
@@ -47,20 +50,18 @@ jobs:
           echo "build --apple_generate_dsym=false" >> .bazelrc
 
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
-          if [ ! -f "$CONFIG_PATH" ]; then
-            CONFIG_PATH=$(find build-system -name "*configuration*.json" | head -n 1)
-          fi
-          echo "Using config: $CONFIG_PATH"
-
+          echo "STEP 1: Generating self-signed cert..."
           mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 1 -subj "/CN=Apple Development: Fake (0000000000)" -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)" -addext "extendedKeyUsage=codeSigning" -addext "keyUsage=digitalSignature"
           openssl x509 -inform DER -in fake.crt -out fake.pem
+          openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
 
-          openssl pkcs12 -export -legacy -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234 || openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
-          security create-keychain -p 1234 build.keychain && security default-keychain -s build.keychain && security unlock-keychain -p 1234 build.keychain
-          security list-keychains -d user -s build.keychain login.keychain
-          security add-trusted-cert -d -r trustRoot -k build.keychain fake.pem && security import fake.p12 -k build.keychain -P 1234 -T /usr/bin/codesign && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k 1234 build.keychain && security find-identity -v -p codesigning
+          echo "STEP 2: Importing cert to login keychain (no GUI prompt)..."
+          security unlock-keychain -p "" ~/Library/Keychains/login.keychain-db || true
+          security import fake.p12 -k ~/Library/Keychains/login.keychain-db -P 1234 -A
+          security find-identity -v -p codesigning
 
+          echo "STEP 3: Generating provisioning profiles..."
           python3 -c '
           import plistlib, subprocess, datetime
           now = datetime.datetime.now(datetime.timezone.utc)
@@ -72,6 +73,7 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
+          echo "STEP 4: Starting Make.py build..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
