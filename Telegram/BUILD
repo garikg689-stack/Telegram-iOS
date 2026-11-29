@@ -1741,11 +1741,11 @@ ios_application(
         ":disableExtensionsSetting": [],
         "//conditions:default": [
             ":ShareExtension",
-            ":NotificationContentExtension",
-            ":NotificationServiceExtension" + notificationServiceExtensionVersion,
+            #":NotificationContentExtension",
+            #":NotificationServiceExtension" + notificationServiceExtensionVersion,
             #":IntentsExtension",
-            ":WidgetExtension",
-            ":BroadcastUploadExtension",
+            #":WidgetExtension",
+            #":BroadcastUploadExtension",
         ],
     }),
     deps = [
