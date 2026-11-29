@@ -48,13 +48,21 @@ jobs:
           find . -maxdepth 3 \( -name "*.json" -o -name "*.py" \) -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
 
           echo "build --apple_generate_dsym=false" >> .bazelrc
-          echo "build --@build_bazel_rules_apple//apple/build_settings:code_signing_mode=none" >> .bazelrc
 
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
-          echo "STEP 1: Generating dummy cert & profiles..."
+          echo "STEP 1: Generating cert & profiles..."
           mkdir -p fake-codesigning/profiles fake-codesigning/certs
           openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)"
           openssl x509 -inform DER -in fake.crt -out fake.pem
+          openssl pkcs12 -export -out fake.p12 -inkey fake.key -in fake.pem -passout pass:1234
+
+          security create-keychain -p "1234" build.keychain
+          security list-keychains -d user -s build.keychain ~/Library/Keychains/login.keychain-db
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "1234" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import fake.p12 -k build.keychain -P "1234" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "1234" build.keychain
 
           python3 -c '
           import plistlib, subprocess, datetime
@@ -67,7 +75,43 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Starting Make.py build without code signing..."
+          echo "STEP 2: Bypassing strict Apple identity check in codesign wrapper..."
+          mkdir -p "$PWD/fake-bin"
+          cat << 'EOF' > "$PWD/fake-bin/codesign"
+          #!/bin/bash
+          ARGS=()
+          SKIP_NEXT=0
+          for arg in "$@"; do
+            if [ "$SKIP_NEXT" -eq 1 ]; then
+              SKIP_NEXT=0
+              continue
+            fi
+            if [ "$arg" = "--sign" ] || [ "$arg" = "-s" ]; then
+              ARGS+=("--sign" "-")
+              SKIP_NEXT=1
+              continue
+            fi
+            ARGS+=("$arg")
+          done
+          exec /usr/bin/codesign "${ARGS[@]}"
+          EOF
+          chmod +x "$PWD/fake-bin/codesign"
+
+          cat << 'EOF' > "$PWD/fake-bin/security"
+          #!/bin/bash
+          if [ "$1" = "find-identity" ]; then
+            echo '  1) 0000000000000000000000000000000000000000 "Apple Development: Fake (0000000000)"'
+            echo '     1 valid identities found'
+            exit 0
+          fi
+          exec /usr/bin/security "$@"
+          EOF
+          chmod +x "$PWD/fake-bin/security"
+
+          export PATH="$PWD/fake-bin:$PATH"
+          echo "build --action_env=PATH=$PWD/fake-bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" >> .bazelrc
+
+          echo "STEP 3: Starting Make.py build..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
