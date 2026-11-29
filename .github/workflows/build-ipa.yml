@@ -66,37 +66,23 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Patching codesigning inside BuildEnvironment.py..."
-          python3 -c '
-          with open("build-system/Make/BuildEnvironment.py", "r") as f:
-              code = f.read()
+          echo "STEP 2: Pre-fetching Bazel rules and patching signing scripts..."
+          BAZEL_BIN=$(find build-input -name "bazel-*" -type f 2>/dev/null | head -n 1)
+          if [ -z "$BAZEL_BIN" ]; then
+            python3 build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" generateProject --configurationPath="$CONFIG_PATH" --codesigningInformationPath="$PWD/fake-codesigning" --disableExtensions --disableProvisioningProfiles || true
+            BAZEL_BIN=$(find build-input -name "bazel-*" -type f 2>/dev/null | head -n 1)
+          fi
 
-          patch = """
-          import glob as _glob, subprocess as _sp
-          _bazel_bin = resolved_arguments[0]
-          _sp.run([_bazel_bin, "fetch", "//Telegram:Telegram"], check=False)
-          _out_base = _sp.check_output([_bazel_bin, "info", "output_base"]).decode().strip()
-          for _sh in _glob.glob(_out_base + "/external/**/*process*sign*.sh", recursive=True) + _glob.glob(_out_base + "/external/**/codesigning_utils.sh", recursive=True):
-              with open(_sh, "r") as _sf:
-                  _s = _sf.read()
-              _s = _s.replace("/usr/bin/security find-identity", "echo 0000000000000000000000000000000000000000 #")
-              _s = _s.replace("security find-identity", "echo 0000000000000000000000000000000000000000 #")
-              _s = _s.replace("--sign \\"$IDENTITY\\"", "--sign -")
-              _s = _s.replace("--sign \\"${IDENTITY}\\"", "--sign -")
-              _s = _s.replace("-s \\"$IDENTITY\\"", "-s -")
-              with open(_sh, "w") as _sf:
-                  _sf.write(_s)
-              print("Patched signing script:", _sh)
-          """
-
-          target = "subprocess.check_call(resolved_arguments, env=resolved_env)"
-          if target in code:
-              indented_patch = "\n".join("        " + line if line.strip() else "" for line in patch.strip().splitlines())
-              code = code.replace(target, indented_patch + "\n        " + target)
-              with open("build-system/Make/BuildEnvironment.py", "w") as f:
-                  f.write(code)
-              print("Successfully hooked BuildEnvironment.py")
-          '
+          if [ -n "$BAZEL_BIN" ]; then
+            "$BAZEL_BIN" fetch //Telegram:Telegram || true
+            OUT_BASE=$("$BAZEL_BIN" info output_base)
+            find "$OUT_BASE/external" -type f \( -name "*process*sign*.sh" -o -name "codesigning_utils.sh" \) -exec sed -i '' \
+              -e 's|/usr/bin/security find-identity|echo 0000000000000000000000000000000000000000 #|g' \
+              -e 's|security find-identity|echo 0000000000000000000000000000000000000000 #|g' \
+              -e 's|--sign "$IDENTITY"|--sign -|g' \
+              -e 's|--sign "${IDENTITY}"|--sign -|g' \
+              -e 's|-s "$IDENTITY"|-s -|g' {} +
+          fi
 
           echo "STEP 3: Starting Make.py build..."
           python3 build-system/Make/Make.py \
