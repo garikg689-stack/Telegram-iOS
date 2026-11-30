@@ -38,78 +38,16 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Build Telegram IPA
-        env:
-          PYTHONUNBUFFERED: "1"
+      - name: Patch Make.py (allow --disableProvisioningProfiles in build)
         run: |
-          mkdir -p build_output
-          INSTALLED_XCODE=$(xcodebuild -version | head -n 1 | awk '{print $2}')
-          echo "Installed Xcode: $INSTALLED_XCODE"
-          find . -maxdepth 3 \( -name "*.json" -o -name "*.py" \) -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
-
-          echo "build --apple_generate_dsym=false" >> .bazelrc
-
-          CONFIG_PATH="build-system/template_minimal_development_configuration.json"
-          echo "STEP 1: Generating dummy profiles..."
-          mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)"
-          openssl x509 -inform DER -in fake.crt -out fake.pem
-
-          python3 -c '
-          import plistlib, subprocess, datetime
-          now = datetime.datetime.now(datetime.timezone.utc)
-          exp = now + datetime.timedelta(days=365)
-          names = {"Telegram": "", "Share": ".Share", "Widget": ".Widget", "NotificationService": ".NotificationService", "NotificationContent": ".NotificationContent", "Intents": ".SiriIntents", "BroadcastUpload": ".BroadcastUpload"}
-          for k, suf in names.items():
-              d = {"Entitlements": {"aps-environment": "production", "com.apple.developer.team-identifier": "0000000000", "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}", "com.apple.security.application-groups": ["group.org.qarikg689.Telegram", "group.org.qarikg689.Telegram.shared"], "keychain-access-groups": ["0000000000.org.qarikg689.Telegram", "group.org.qarikg689.Telegram.shared"]}, "TeamIdentifier": ["0000000000"], "TeamName": "Fake", "AppIDName": k, "ApplicationIdentifierPrefix": ["0000000000"], "UUID": "00000000-0000-0000-0000-000000000000", "CreationDate": now, "ExpirationDate": exp, "Name": k, "Platform": ["iOS"], "ProvisionsAllDevices": True, "TimeToLive": 365, "Version": 1, "DeveloperCertificates": [open("fake.crt","rb").read()]}
-              open("fake.plist", "wb").write(plistlib.dumps(d))
-              subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
-          '
-
-          echo "STEP 2: Stripping all extensions and provisioning from Telegram/BUILD..."
-          python3 -c '
-          with open("Telegram/BUILD", "r") as f:
-              lines = f.readlines()
-
-          ext_keywords = [
-              "ShareExtension",
-              "WidgetExtension",
-              "NotificationServiceExtension",
-              "NotificationContentExtension",
-              "SiriIntentsExtension",
-              "BroadcastUploadExtension",
-              "provisioning_profile = \":Telegram_xcode_profile\"",
-              "provisioning_profile = \":Telegram_profile\"",
-          ]
-
-          new_lines = []
-          for line in lines:
-              # Keep target definitions like name = "ShareExtension", only remove references ":ShareExtension"
-              if any(f":{kw}" in line for kw in ext_keywords[:6]):
-                  print("Removing extension ref:", line.strip())
-                  continue
-              if any(kw in line for kw in ext_keywords[6:]):
-                  print("Removing profile ref:", line.strip())
-                  continue
-              new_lines.append(line)
-
-          with open("Telegram/BUILD", "w") as f:
-              f.writelines(new_lines)
-          '
-
-          echo "STEP 3: Building Telegram IPA..."
-          python3 build-system/Make/Make.py \
-            --cacheDir="$HOME/telegram-bazel-cache" \
-            build \
-            --configurationPath="$CONFIG_PATH" \
-            --codesigningInformationPath="$PWD/fake-codesigning" \
-            --buildNumber=10000 \
-            --configuration=debug_arm64
-
-          cp -L bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
-
-      - name: Upload IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Telegram-Custom-IPA
-          path: Telegram-Custom.ipa
+          set -e
+          echo "--- Where is disableProvisioningProfiles defined? ---"
+          grep -n "disableProvisioningProfiles" build-system/Make/Make.py | head -n 20 || echo "not found"
+          python3 - <<'EOF'
+          import re, sys
+          p = 'build-system/Make/Make.py'
+          s = open(p).read()
+          if 'disableProvisioningProfiles' not in s:
+              print('WARNING: --disableProvisioningProfiles not found in Make.py at all, nothing to patch')
+              sys.exit(0)
+          m = re.search(r".*add_parser
