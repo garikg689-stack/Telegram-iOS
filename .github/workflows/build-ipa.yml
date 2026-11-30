@@ -1,3 +1,4 @@
+
 name: Build Custom Telegram IPA
 
 on:
@@ -16,145 +17,266 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-cache-${{ runner.os }}-v1
+          key: telegram-bazel-${{ runner.os }}-v8
           restore-keys: |
-            bazel-cache-${{ runner.os }}-
+            telegram-bazel-${{ runner.os }}-
 
-      - name: Init Submodules from Official Repo
+      - name: Initialize Submodules
         run: |
+          set -euo pipefail
+
           git submodule init
+
           GH="https://github.com"
+
           git config submodule.submodules/TgVoipWebrtc/tgcalls.url "$GH/ali-fareed/tgcalls.git"
           git config submodule.submodules/rlottie/rlottie.url "$GH/ali-fareed/rlottie.git"
+
           git submodule update --init --recursive
 
-      - name: Select Xcode 26
+      - name: Select Xcode
         run: |
-          XCODE_26=$(find /Applications -maxdepth 1 -name "Xcode*26*.app" | head -n 1)
-          if [ -n "$XCODE_26" ]; then
-            sudo xcode-select -s "$XCODE_26/Contents/Developer"
-          else
-            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          set -euo pipefail
+
+          XCODE_APP=$(find /Applications \
+            -maxdepth 1 \
+            -type d \
+            -name "Xcode*26*.app" \
+            -print | sort -V | tail -n 1)
+
+          if [ -z "$XCODE_APP" ]; then
+            echo "Xcode 26 not found."
+            ls -d /Applications/Xcode*.app
+            exit 1
           fi
+
+          echo "Selected Xcode: $XCODE_APP"
+
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Patch Make.py (add --disableProvisioningProfiles to build)
+      - name: Check Signing Files
         run: |
-          set -e
-          python3 -c "import base64; exec(base64.b64decode('aW1wb3J0IHJlLCBzeXMKCnBhdGggPSAiYnVpbGQtc3lzdGVtL01ha2UvTWFrZS5weSIKc3JjID0gb3BlbihwYXRoLCBlbmNvZGluZz0idXRmLTgiKS5yZWFkKCkKCmlmICJkaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMiIG5vdCBpbiBzcmM6CiAgICBzeXMuZXhpdCgiRkFUQUw6IE1ha2UucHkgZG9lcyBub3Qga25vdyB0aGUgZmxhZyBkaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMgYXQgYWxsIikKCm0gPSByZS5zZWFyY2gociIoXHcrKVxzKj1ccypcdytcLmFkZF9wYXJzZXJcKFxzKlsnXCJdYnVpbGRbJ1wiXSIsIHNyYykKaWYgbm90IG06CiAgICBzeXMuZXhpdCgiRkFUQUw6IGJ1aWxkIHN1YnBhcnNlciBub3QgZm91bmQgaW4gTWFrZS5weSIpCnZhciA9IG0uZ3JvdXAoMSkKCmkgPSBzcmMuaW5kZXgoIigiLCBtLnN0YXJ0KCkpCmRlcHRoID0gMApqID0gaQp3aGlsZSBqIDwgbGVuKHNyYyk6CiAgICBjID0gc3JjW2pdCiAgICBpZiBjID09ICIoIjoKICAgICAgICBkZXB0aCArPSAxCiAgICBlbGlmIGMgPT0gIikiOgogICAgICAgIGRlcHRoIC09IDEKICAgICAgICBpZiBkZXB0aCA9PSAwOgogICAgICAgICAgICBicmVhawogICAgaiArPSAxCmlmIGogPj0gbGVuKHNyYyk6CiAgICBzeXMuZXhpdCgiRkFUQUw6IHVuYmFsYW5jZWQgcGFyZW50aGVzZXMgaW4gYWRkX3BhcnNlciBjYWxsIikKc3RtdF9lbmQgPSBqICsgMQoKbmV4dF9tID0gcmUuc2VhcmNoKHIiXHcrXHMqPVxzKlx3K1wuYWRkX3BhcnNlclwoIiwgc3JjW3N0bXRfZW5kOl0pCmxpbWl0ID0gc3RtdF9lbmQgKyAobmV4dF9tLnN0YXJ0KCkgaWYgbmV4dF9tIGVsc2UgbGVuKHNyYykgLSBzdG10X2VuZCkKYmxvY2sgPSBzcmNbc3RtdF9lbmQ6bGltaXRdCgppZiAiZGlzYWJsZVByb3Zpc2lvbmluZ1Byb2ZpbGVzIiBpbiBibG9jazoKICAgIHByaW50KCJPSzogYnVpbGQgc3VicGFyc2VyIGFscmVhZHkgc3VwcG9ydHMgLS1kaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMiKQplbHNlOgogICAgbGluZV9tID0gcmUuc2VhcmNoKHIiXG4oWyBcdF0rKSIgKyByZS5lc2NhcGUodmFyKSArIHIiXC5hZGRfYXJndW1lbnQiLCBibG9jaykKICAgIGluZGVudCA9IGxpbmVfbS5ncm91cCgxKSBpZiBsaW5lX20gZWxzZSAiICAgICIKICAgIGlucyA9ICgiXG4iICsgaW5kZW50ICsgdmFyICsgIi5hZGRfYXJndW1lbnQoXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgICctLWRpc2FibGVQcm92aXNpb25pbmdQcm9maWxlcycsXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgIGFjdGlvbj0nc3RvcmVfdHJ1ZScsXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgIHJlcXVpcmVkPUZhbHNlLFxuIgogICAgICAgICAgICsgaW5kZW50ICsgIiAgICBkZWZhdWx0PUZhbHNlXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiKSIpCiAgICBzcmMyID0gc3JjWzpzdG10X2VuZF0gKyBpbnMgKyBzcmNbc3RtdF9lbmQ6XQogICAgb3BlbihwYXRoLCAidyIsIGVuY29kaW5nPSJ1dGYtOCIpLndyaXRlKHNyYzIpCiAgICBwcmludCgiUEFUQ0hFRDogYWRkZWQgLS1kaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMgdG8iLCB2YXIpCg==').decode())"
+          set -euo pipefail
 
-      - name: Show configuration JSON
+          SIGNING="build-system/fake-codesigning"
+
+          test -f build-system/appstore-configuration.json
+          test -f build-system/AppleWWDRCAG3.cer
+          test -d "$SIGNING/profiles"
+          test -d "$SIGNING/certs"
+          test -f "$SIGNING/certs/SelfSigned.p12"
+
+          echo "Original provisioning profiles:"
+          ls -lh "$SIGNING/profiles"
+
+          echo "Signing certificates:"
+          ls -lh "$SIGNING/certs"
+
+      - name: Patch Verification Profile Generator
         run: |
-          cat build-system/template_minimal_development_configuration.json || true
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("build-system/Make/GenerateProfiles.py")
+          source = path.read_text()
+
+          marker = "TELEGRAM_VERIFY_PROFILE_EXPIRATION_PATCH"
+
+          if "import datetime" not in source:
+              source = source.replace(
+                  "import argparse\n",
+                  "import argparse\nimport datetime\n",
+                  1
+              )
+
+          if marker not in source:
+
+              needle = (
+                  "    parsed_plist = run_executable_with_output("
+                  "'security', arguments=['cms', '-D', '-i', source], "
+                  "check_result=True)\n"
+              )
+
+              if needle not in source:
+                  raise SystemExit(
+                      "Cannot find profile parsing code."
+                  )
+
+              replacement = needle + (
+                  "    # TELEGRAM_VERIFY_PROFILE_EXPIRATION_PATCH\n"
+                  "    profile_data = plistlib.loads(parsed_plist.encode('utf-8'))\n"
+                  "    profile_data['ExpirationDate'] = "
+                  "datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) "
+                  "+ datetime.timedelta(days=365)\n"
+                  "    parsed_plist = plistlib.dumps("
+                  "profile_data, fmt=plistlib.FMT_XML).decode('utf-8')\n"
+              )
+
+              source = source.replace(needle, replacement, 1)
+
+          compile(source, str(path), "exec")
+          path.write_text(source)
+
+          print("Profile generator patched successfully.")
+          PY
+
+          python3 -m py_compile build-system/Make/GenerateProfiles.py
+
+      - name: Import Signing Certificates
+        run: |
+          set -euo pipefail
+
+          SIGNING="build-system/fake-codesigning"
+
+          echo "Importing certificates..."
+
+          python3 -u build-system/Make/ImportCertificates.py \
+            --path "$SIGNING/certs"
+
+          echo "Checking signing identity..."
+
+          security find-identity -v -p codesigning
+
+          if ! security find-identity -v -p codesigning \
+            | grep -Fq "Apple Distribution: Telegram FZ-LLC (C67CF9S4VU)"; then
+            echo "Required signing identity not found."
+            exit 1
+          fi
+
+          echo "Signing identity is available."
+
+      - name: Generate Verification Profiles
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+
+          CONFIG="build-system/appstore-configuration.json"
+          SOURCE_SIGNING="$PWD/build-system/fake-codesigning"
+          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+
+          mkdir -p "$VERIFY_SIGNING/profiles"
+          mkdir -p "$VERIFY_SIGNING/certs"
+
+          echo "Generating verification profiles..."
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            generate-verification-profiles \
+            --configurationPath="$CONFIG" \
+            --codesigningInformationPath="$SOURCE_SIGNING" \
+            --destination="$VERIFY_SIGNING/profiles"
+
+          cp -R "$SOURCE_SIGNING/certs/." \
+            "$VERIFY_SIGNING/certs/"
+
+          echo "Generated profiles:"
+          ls -lh "$VERIFY_SIGNING/profiles"
+
+      - name: Validate Verification Profiles
+        run: |
+          set -euo pipefail
+
+          PROFILE_DIR="$RUNNER_TEMP/telegram-verification-codesigning/profiles"
+
+          python3 - "$PROFILE_DIR" <<'PY'
+          import sys
+          import subprocess
+          import plistlib
+          import datetime
+          from pathlib import Path
+
+          directory = Path(sys.argv[1])
+          profiles = list(directory.glob("*.mobileprovision"))
+
+          if not profiles:
+              raise SystemExit("No verification profiles generated.")
+
+          now = datetime.datetime.now(
+              datetime.timezone.utc
+          ).replace(tzinfo=None)
+
+          for profile in profiles:
+
+              raw = subprocess.check_output([
+                  "security", "cms", "-D",
+                  "-i", str(profile)
+              ])
+
+              data = plistlib.loads(raw)
+              expiry = data["ExpirationDate"]
+
+              if expiry.tzinfo is not None:
+                  expiry = expiry.astimezone(
+                      datetime.timezone.utc
+                  ).replace(tzinfo=None)
+
+              print(f"{profile.name}: {expiry}")
+
+              if expiry <= now:
+                  raise SystemExit(
+                      f"Expired profile: {profile.name}"
+                  )
+
+          print("All verification profiles are valid.")
+          PY
 
       - name: Build Telegram IPA
         env:
           PYTHONUNBUFFERED: "1"
         run: |
-          set -e
-          mkdir -p build_output
-          echo "build --apple_generate_dsym=false" >> .bazelrc
-          CONFIG_PATH="build-system/template_minimal_development_configuration.json"
-          echo "STEP 1: Preparing dummy signing data..."
-          mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)"
-          openssl x509 -inform DER -in fake.crt -out fake.pem
-          python3 -c '
-          import plistlib, subprocess, datetime, pathlib
-          ver = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True).stdout.splitlines()[0].split()[1]
-          print("Xcode version:", ver)
-          count = 0
-          for p in pathlib.Path(".").rglob("*"):
-              if ".git" in p.parts:
-                  continue
-              if p.is_file() and p.suffix in (".json", ".py") and len(p.parts) <= 4:
-                  try:
-                      text = p.read_text(encoding="utf-8")
-                  except Exception:
-                      continue
-                  if "26.0" in text:
-                      p.write_text(text.replace("26.0", ver), encoding="utf-8")
-                      count += 1
-          print("Patched files:", count)
-          now = datetime.datetime.now(datetime.timezone.utc)
-          exp = now + datetime.timedelta(days=365)
-          names = {
-              "Telegram": "",
-              "Share": ".Share",
-              "Widget": ".Widget",
-              "NotificationService": ".NotificationService",
-              "NotificationContent": ".NotificationContent",
-              "Intents": ".SiriIntents",
-              "BroadcastUpload": ".BroadcastUpload"
-          }
-          for k, suf in names.items():
-              d = {
-                  "Entitlements": {
-                      "aps-environment": "production",
-                      "com.apple.developer.team-identifier": "0000000000",
-                      "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}",
-                      "com.apple.security.application-groups": [
-                          "group.org.qarikg689.Telegram",
-                          "group.org.qarikg689.Telegram.shared"
-                      ],
-                      "keychain-access-groups": [
-                          "0000000000.org.qarikg689.Telegram",
-                          "0000000000.org.qarikg689.Telegram.shared"
-                      ]
-                  },
-                  "TeamIdentifier": ["0000000000"],
-                  "TeamName": "Fake",
-                  "AppIDName": k,
-                  "ApplicationIdentifierPrefix": ["0000000000"],
-                  "UUID": "00000000-0000-0000-0000-000000000000",
-                  "CreationDate": now,
-                  "ExpirationDate": exp,
-                  "Name": k,
-                  "Platform": ["iOS"],
-                  "ProvisionsAllDevices": True,
-                  "TimeToLive": 365,
-                  "Version": 1,
-                  "DeveloperCertificates": [
-                      open("fake.crt", "rb").read()
-                  ]
-              }
-              with open("fake.plist", "wb") as f:
-                  plistlib.dump(d, f)
-              subprocess.run([
-                  "openssl", "smime", "-sign",
-                  "-in", "fake.plist",
-                  "-out", f"fake-codesigning/profiles/{k}.mobileprovision",
-                  "-signer", "fake.pem",
-                  "-inkey", "fake.key",
-                  "-outform", "DER",
-                  "-nodetach"
-              ], check=True)
-          print("Dummy signing data generated.")
-          '
-          echo "STEP 1.5: Importing fake identity into a keychain..."
-          KC_PASS="buildpass"
-          KC_PATH="$RUNNER_TEMP/build.keychain"
-          rm -f "$KC_PATH"
-          security create-keychain -p "$KC_PASS" "$KC_PATH"
-          security set-keychain-settings -lut 21600 "$KC_PATH"
-          security unlock-keychain -p "$KC_PASS" "$KC_PATH"
-          security list-keychains -d user -s "$KC_PATH" "$(security list-keychains -d user | tr -d '"')"
-          openssl pkcs12 -export -inkey fake.key -in fake.pem -out fake.p12 -passout "pass:$KC_PASS"
-          security import fake.p12 -k "$KC_PATH" -P "$KC_PASS" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC_PATH"
-          security find-identity -v -p codesigning "$KC_PATH"
-          echo "STEP 2: Building Telegram without provisioning profiles..."
-          python3 build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build --configurationPath="$CONFIG_PATH" --codesigningInformationPath="$PWD/fake-codesigning" --buildNumber=10000 --configuration=debug_arm64 --disableProvisioningProfiles
-          echo "STEP 3: Checking IPA..."
-          test -f bazel-bin/Telegram/Telegram.ipa
-          cp -L bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
-          ls -lh Telegram-Custom.ipa
+          set -euo pipefail
+
+          CONFIG="build-system/appstore-configuration.json"
+          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+          OUTPUT="$PWD/build_output"
+
+          mkdir -p "$OUTPUT"
+
+          touch .bazelrc
+
+          if ! grep -qxF "build --apple_generate_dsym=false" .bazelrc; then
+            echo "build --apple_generate_dsym=false" >> .bazelrc
+          fi
+
+          echo "================================"
+          echo "STARTING TELEGRAM IOS BUILD"
+          echo "================================"
+
+          xcodebuild -version
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="$CONFIG" \
+            --codesigningInformationPath="$VERIFY_SIGNING" \
+            --buildNumber="$GITHUB_RUN_NUMBER" \
+            --configuration=release_arm64 \
+            --outputBuildArtifactsPath="$OUTPUT"
+
+          echo "Checking IPA..."
+
+          test -s "$OUTPUT/Telegram.ipa"
+
+          echo "================================"
           echo "BUILD COMPLETED SUCCESSFULLY"
+          echo "================================"
+
+          ls -lh "$OUTPUT/Telegram.ipa"
+
+          shasum -a 256 "$OUTPUT/Telegram.ipa"
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Telegram-Custom-IPA
-          path: Telegram-Custom.ipa
+          path: build_output/Telegram.ipa
           if-no-files-found: error
           retention-days: 7
