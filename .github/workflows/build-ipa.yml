@@ -66,62 +66,31 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Removing extensions & disabling signing in Telegram/BUILD..."
+          echo "STEP 2: Removing extensions & provisioning profiles from Telegram/BUILD..."
           python3 -c '
+          import re
           with open("Telegram/BUILD", "r") as f:
               b = f.read()
 
-          import re
-          # Remove extensions list from ios_application target so ShareExtension is not built/signed
           b = re.sub(r"extensions\s*=\s*\[[^\]]*\]", "extensions = []", b, flags=re.S)
+          b = re.sub(r"provisioning_profile\s*=\s*[^,\n]+,", "", b)
           with open("Telegram/BUILD", "w") as f:
               f.write(b)
-          print("Cleared extensions in Telegram/BUILD")
+          print("Patched Telegram/BUILD successfully")
           '
 
-          echo "STEP 3: Building unsigned binary & packing IPA..."
+          echo "STEP 3: Starting Make.py build without provisioning..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
-            generateProject \
+            build \
             --configurationPath="$CONFIG_PATH" \
             --codesigningInformationPath="$PWD/fake-codesigning" \
+            --buildNumber=10000 \
+            --configuration=debug_arm64 \
             --disableExtensions \
-            --disableProvisioningProfiles || true
+            --disableProvisioningProfiles
 
-          BAZEL_BIN=$(find build-input -name "bazel-*" -type f | head -n 1)
-          "$BAZEL_BIN" build //Telegram:Telegram_bin \
-            --apple_generate_dsym=false \
-            --define=buildNumber=10000 \
-            --define=telegramVersion=12.2.3 \
-            --disk_cache="$HOME/telegram-bazel-cache" \
-            -c dbg \
-            --ios_multi_cpus=arm64
-
-          echo "STEP 4: Assembling Telegram-Custom.ipa..."
-          mkdir -p Payload/Telegram.app
-          BIN_PATH=$(find -L bazel-bin/Telegram -name "Telegram_bin" -type f | head -n 1)
-          echo "Found binary: $BIN_PATH"
-          cp "$BIN_PATH" Payload/Telegram.app/Telegram
-          chmod +x Payload/Telegram.app/Telegram
-
-          # Copy Info.plist and resources from build-input or Telegram folder
-          PLIST_PATH=$(find -L bazel-bin/Telegram -name "*Info.plist" -type f | head -n 1)
-          if [ -n "$PLIST_PATH" ]; then
-            cp "$PLIST_PATH" Payload/Telegram.app/Info.plist
-          else
-            cp Telegram/Telegram-iOS/Info.plist Payload/Telegram.app/Info.plist
-          fi
-
-          # Copy compiled frameworks and bundles
-          find -L bazel-bin/Telegram -maxdepth 3 -name "*.framework" -exec cp -R {} Payload/Telegram.app/ \; 2>/dev/null || true
-          find -L bazel-bin/Telegram -maxdepth 3 -name "*.bundle" -exec cp -R {} Payload/Telegram.app/ \; 2>/dev/null || true
-          find -L bazel-bin/Telegram -maxdepth 3 -name "*.car" -exec cp {} Payload/Telegram.app/ \; 2>/dev/null || true
-
-          # Ad-hoc sign everything locally
-          find Payload/Telegram.app -name "*.framework" -exec codesign --force --sign - {} \;
-          codesign --force --sign - Payload/Telegram.app
-
-          zip -r -y Telegram-Custom.ipa Payload
+          cp -L bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
