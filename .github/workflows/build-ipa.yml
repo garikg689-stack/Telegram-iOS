@@ -48,7 +48,6 @@ jobs:
           find . -maxdepth 3 \( -name "*.json" -o -name "*.py" \) -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
 
           echo "build --apple_generate_dsym=false" >> .bazelrc
-          echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
 
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
           echo "STEP 1: Generating dummy profiles..."
@@ -67,7 +66,41 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Starting Make.py build..."
+          echo "STEP 2: Fetching Bazel rules and patching rules_apple+ signing..."
+          python3 build-system/Make/Make.py \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            generateProject \
+            --configurationPath="$CONFIG_PATH" \
+            --codesigningInformationPath="$PWD/fake-codesigning" || true
+
+          BAZEL_BIN=$(find build-input -name "bazel-*" -type f | head -n 1)
+          "$BAZEL_BIN" fetch //Telegram:Telegram || true
+          OUT_BASE=$("$BAZEL_BIN" info output_base)
+
+          OUT_BASE="$OUT_BASE" python3 -c '
+          import glob, os
+          out_base = os.environ["OUT_BASE"]
+          for path in glob.glob(out_base + "/external/rules_apple*/**/*", recursive=True):
+              if os.path.isfile(path):
+                  try:
+                      with open(path, "r", encoding="utf-8") as f:
+                          txt = f.read()
+                      orig = txt
+                      txt = txt.replace("/usr/bin/security find-identity", "echo 0000000000000000000000000000000000000000 #")
+                      txt = txt.replace("security find-identity", "echo 0000000000000000000000000000000000000000 #")
+                      txt = txt.replace("--sign \"$IDENTITY\"", "--sign -")
+                      txt = txt.replace("--sign \"${IDENTITY}\"", "--sign -")
+                      txt = txt.replace("-s \"$IDENTITY\"", "-s -")
+                      txt = txt.replace("-s \"${IDENTITY}\"", "-s -")
+                      if txt != orig:
+                          print("Patched:", path)
+                          with open(path, "w", encoding="utf-8") as f:
+                              f.write(txt)
+                  except Exception:
+                      pass
+          '
+
+          echo "STEP 3: Starting Make.py build..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
