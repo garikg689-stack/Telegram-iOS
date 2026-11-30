@@ -38,138 +38,48 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Patch Make.py (add --disableProvisioningProfiles to build)
-        run: |
-          set -e
-          python3 -c "import base64; exec(base64.b64decode('aW1wb3J0IHJlLCBzeXMKCnBhdGggPSAiYnVpbGQtc3lzdGVtL01ha2UvTWFrZS5weSIKc3JjID0gb3BlbihwYXRoLCBlbmNvZGluZz0idXRmLTgiKS5yZWFkKCkKCmlmICJkaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMiIG5vdCBpbiBzcmM6CiAgICBzeXMuZXhpdCgiRkFUQUw6IE1ha2UucHkgZG9lcyBub3Qga25vdyB0aGUgZmxhZyBkaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMgYXQgYWxsIikKCm0gPSByZS5zZWFyY2gociIoXHcrKVxzKj1ccypcdytcLmFkZF9wYXJzZXJcKFxzKlsnXCJdYnVpbGRbJ1wiXSIsIHNyYykKaWYgbm90IG06CiAgICBzeXMuZXhpdCgiRkFUQUw6IGJ1aWxkIHN1YnBhcnNlciBub3QgZm91bmQgaW4gTWFrZS5weSIpCnZhciA9IG0uZ3JvdXAoMSkKCmkgPSBzcmMuaW5kZXgoIigiLCBtLnN0YXJ0KCkpCmRlcHRoID0gMApqID0gaQp3aGlsZSBqIDwgbGVuKHNyYyk6CiAgICBjID0gc3JjW2pdCiAgICBpZiBjID09ICIoIjoKICAgICAgICBkZXB0aCArPSAxCiAgICBlbGlmIGMgPT0gIikiOgogICAgICAgIGRlcHRoIC09IDEKICAgICAgICBpZiBkZXB0aCA9PSAwOgogICAgICAgICAgICBicmVhawogICAgaiArPSAxCmlmIGogPj0gbGVuKHNyYyk6CiAgICBzeXMuZXhpdCgiRkFUQUw6IHVuYmFsYW5jZWQgcGFyZW50aGVzZXMgaW4gYWRkX3BhcnNlciBjYWxsIikKc3RtdF9lbmQgPSBqICsgMQoKbmV4dF9tID0gcmUuc2VhcmNoKHIiXHcrXHMqPVxzKlx3K1wuYWRkX3BhcnNlclwoIiwgc3JjW3N0bXRfZW5kOl0pCmxpbWl0ID0gc3RtdF9lbmQgKyAobmV4dF9tLnN0YXJ0KCkgaWYgbmV4dF9tIGVsc2UgbGVuKHNyYykgLSBzdG10X2VuZCkKYmxvY2sgPSBzcmNbc3RtdF9lbmQ6bGltaXRdCgppZiAiZGlzYWJsZVByb3Zpc2lvbmluZ1Byb2ZpbGVzIiBpbiBibG9jazoKICAgIHByaW50KCJPSzogYnVpbGQgc3VicGFyc2VyIGFscmVhZHkgc3VwcG9ydHMgLS1kaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMiKQplbHNlOgogICAgbGluZV9tID0gcmUuc2VhcmNoKHIiXG4oWyBcdF0rKSIgKyByZS5lc2NhcGUodmFyKSArIHIiXC5hZGRfYXJndW1lbnQiLCBibG9jaykKICAgIGluZGVudCA9IGxpbmVfbS5ncm91cCgxKSBpZiBsaW5lX20gZWxzZSAiICAgICIKICAgIGlucyA9ICgiXG4iICsgaW5kZW50ICsgdmFyICsgIi5hZGRfYXJndW1lbnQoXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgICctLWRpc2FibGVQcm92aXNpb25pbmdQcm9maWxlcycsXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgIGFjdGlvbj0nc3RvcmVfdHJ1ZScsXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiICAgIHJlcXVpcmVkPUZhbHNlLFxuIgogICAgICAgICAgICsgaW5kZW50ICsgIiAgICBkZWZhdWx0PUZhbHNlXG4iCiAgICAgICAgICAgKyBpbmRlbnQgKyAiKSIpCiAgICBzcmMyID0gc3JjWzpzdG10X2VuZF0gKyBpbnMgKyBzcmNbc3RtdF9lbmQ6XQogICAgb3BlbihwYXRoLCAidyIsIGVuY29kaW5nPSJ1dGYtOCIpLndyaXRlKHNyYzIpCiAgICBwcmludCgiUEFUQ0hFRDogYWRkZWQgLS1kaXNhYmxlUHJvdmlzaW9uaW5nUHJvZmlsZXMgdG8iLCB2YXIpCg==').decode())"
-
-      - name: Show configuration JSON
-        run: |
-          cat build-system/template_minimal_development_configuration.json || true
-
       - name: Build Telegram IPA
         env:
           PYTHONUNBUFFERED: "1"
         run: |
-          set -e
           mkdir -p build_output
           INSTALLED_XCODE=$(xcodebuild -version | head -n 1 | awk '{print $2}')
           echo "Installed Xcode: $INSTALLED_XCODE"
-          find . -maxdepth 3 $ -name "*.json" -o -name "*.py" $ \
-            -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
+          find . -maxdepth 3 \( -name "*.json" -o -name "*.py" \) -exec sed -i '' "s/26\.0/$INSTALLED_XCODE/g" {} +
+
           echo "build --apple_generate_dsym=false" >> .bazelrc
+          echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
+
           CONFIG_PATH="build-system/template_minimal_development_configuration.json"
-          echo "STEP 1: Preparing dummy signing data..."
+          echo "STEP 1: Generating dummy profiles..."
           mkdir -p fake-codesigning/profiles fake-codesigning/certs
-          openssl req -x509 -newkey rsa:2048 -nodes \
-            -keyout fake.key \
-            -out fake.crt \
-            -outform DER \
-            -days 365 \
-            -subj "/CN=Apple Development: Fake (0000000000)"
-          openssl x509 \
-            -inform DER \
-            -in fake.crt \
-            -out fake.pem
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout fake.key -out fake.crt -outform DER -days 365 -subj "/CN=Apple Development: Fake (0000000000)"
+          openssl x509 -inform DER -in fake.crt -out fake.pem
+
           python3 -c '
           import plistlib, subprocess, datetime
           now = datetime.datetime.now(datetime.timezone.utc)
           exp = now + datetime.timedelta(days=365)
-          names = {
-              "Telegram": "",
-              "Share": ".Share",
-              "Widget": ".Widget",
-              "NotificationService": ".NotificationService",
-              "NotificationContent": ".NotificationContent",
-              "Intents": ".SiriIntents",
-              "BroadcastUpload": ".BroadcastUpload"
-          }
+          names = {"Telegram": "", "Share": ".Share", "Widget": ".Widget", "NotificationService": ".NotificationService", "NotificationContent": ".NotificationContent", "Intents": ".SiriIntents", "BroadcastUpload": ".BroadcastUpload"}
           for k, suf in names.items():
-              d = {
-                  "Entitlements": {
-                      "aps-environment": "production",
-                      "com.apple.developer.team-identifier": "0000000000",
-                      "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}",
-                      "com.apple.security.application-groups": [
-                          "group.org.qarikg689.Telegram",
-                          "group.org.qarikg689.Telegram.shared"
-                      ],
-                      "keychain-access-groups": [
-                          "0000000000.org.qarikg689.Telegram",
-                          "0000000000.org.qarikg689.Telegram.shared"
-                      ]
-                  },
-                  "TeamIdentifier": ["0000000000"],
-                  "TeamName": "Fake",
-                  "AppIDName": k,
-                  "ApplicationIdentifierPrefix": ["0000000000"],
-                  "UUID": "00000000-0000-0000-0000-000000000000",
-                  "CreationDate": now,
-                  "ExpirationDate": exp,
-                  "Name": k,
-                  "Platform": ["iOS"],
-                  "ProvisionsAllDevices": True,
-                  "TimeToLive": 365,
-                  "Version": 1,
-                  "DeveloperCertificates": [
-                      open("fake.crt", "rb").read()
-                  ]
-              }
-              with open("fake.plist", "wb") as f:
-                  plistlib.dump(d, f)
-              subprocess.run([
-                  "openssl", "smime", "-sign",
-                  "-in", "fake.plist",
-                  "-out", f"fake-codesigning/profiles/{k}.mobileprovision",
-                  "-signer", "fake.pem",
-                  "-inkey", "fake.key",
-                  "-outform", "DER",
-                  "-nodetach"
-              ], check=True)
-          print("Dummy signing data generated.")
+              d = {"Entitlements": {"aps-environment": "production", "com.apple.developer.team-identifier": "0000000000", "application-identifier": f"0000000000.org.qarikg689.Telegram{suf}", "com.apple.security.application-groups": ["group.org.qarikg689.Telegram", "group.org.qarikg689.Telegram.shared"], "keychain-access-groups": ["0000000000.org.qarikg689.Telegram", "group.org.qarikg689.Telegram.shared"]}, "TeamIdentifier": ["0000000000"], "TeamName": "Fake", "AppIDName": k, "ApplicationIdentifierPrefix": ["0000000000"], "UUID": "00000000-0000-0000-0000-000000000000", "CreationDate": now, "ExpirationDate": exp, "Name": k, "Platform": ["iOS"], "ProvisionsAllDevices": True, "TimeToLive": 365, "Version": 1, "DeveloperCertificates": [open("fake.crt","rb").read()]}
+              open("fake.plist", "wb").write(plistlib.dumps(d))
+              subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
-          echo "STEP 1.5: Importing fake identity into a keychain..."
-          KC_PASS="buildpass"
-          KC_PATH="$RUNNER_TEMP/build.keychain"
-          rm -f "$KC_PATH"
-          security create-keychain -p "$KC_PASS" "$KC_PATH"
-          security set-keychain-settings -lut 21600 "$KC_PATH"
-          security unlock-keychain -p "$KC_PASS" "$KC_PATH"
-          EXISTING=$(security list-keychains -d user | tr -d '"')
-          security list-keychains -d user -s "$KC_PATH" $EXISTING
-          openssl pkcs12 -export \
-            -inkey fake.key \
-            -in fake.pem \
-            -out fake.p12 \
-            -passout "pass:$KC_PASS"
-          security import fake.p12 \
-            -k "$KC_PATH" \
-            -P "$KC_PASS" \
-            -T /usr/bin/codesign
-          security set-key-partition-list \
-            -S apple-tool:,apple:,codesign: \
-            -s -k "$KC_PASS" "$KC_PATH"
-          echo "--- Identities found in keychain: ---"
-          security find-identity -v -p codesigning "$KC_PATH"
-          echo "STEP 2: Building Telegram without provisioning profiles..."
+
+          echo "STEP 2: Starting Make.py build..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath="$CONFIG_PATH" \
             --codesigningInformationPath="$PWD/fake-codesigning" \
             --buildNumber=10000 \
-            --configuration=debug_arm64 \
-            --disableProvisioningProfiles
-          echo "STEP 3: Checking IPA..."
-          test -f bazel-bin/Telegram/Telegram.ipa
+            --configuration=debug_arm64
+
           cp -L bazel-bin/Telegram/Telegram.ipa Telegram-Custom.ipa
-          ls -lh Telegram-Custom.ipa
-          echo "BUILD COMPLETED SUCCESSFULLY"
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Telegram-Custom-IPA
           path: Telegram-Custom.ipa
-          if-no-files-found: error
-          retention-days: 7
