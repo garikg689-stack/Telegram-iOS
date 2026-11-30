@@ -1,3 +1,4 @@
+
 name: Build Custom Telegram IPA
 
 on:
@@ -16,38 +17,132 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-cache-${{ runner.os }}-v1
+          key: telegram-bazel-${{ runner.os }}-v3
           restore-keys: |
-            bazel-cache-${{ runner.os }}-
+            telegram-bazel-${{ runner.os }}-
 
-      - name: Init Submodules from Official Repo
-        run: |
-          git submodule init
-          GH="https://github.com"
-          git config submodule.submodules/TgVoipWebrtc/tgcalls.url "$GH/ali-fareed/tgcalls.git"
-          git config submodule.submodules/rlottie/rlottie.url "$GH/ali-fareed/rlottie.git"
-          git submodule update --init --recursive
-
-      - name: Select Xcode 26
-        run: |
-          XCODE_26=$(find /Applications -maxdepth 1 -name "Xcode*26*.app" | head -n 1)
-          if [ -n "$XCODE_26" ]; then
-            sudo xcode-select -s "$XCODE_26/Contents/Developer"
-          else
-            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-          fi
-          xcodebuild -version
-
-      - name: Patch Make.py (allow --disableProvisioningProfiles in build)
+      - name: Initialize Submodules
         run: |
           set -e
-          echo "--- Where is disableProvisioningProfiles defined? ---"
-          grep -n "disableProvisioningProfiles" build-system/Make/Make.py | head -n 20 || echo "not found"
-          python3 - <<'EOF'
-          import re, sys
-          p = 'build-system/Make/Make.py'
-          s = open(p).read()
-          if 'disableProvisioningProfiles' not in s:
-              print('WARNING: --disableProvisioningProfiles not found in Make.py at all, nothing to patch')
-              sys.exit(0)
-          m = re.search(r".*add_parser
+
+          git submodule init
+
+          GH="https://github.com"
+
+          git config submodule.submodules/TgVoipWebrtc/tgcalls.url "$GH/ali-fareed/tgcalls.git"
+          git config submodule.submodules/rlottie/rlottie.url "$GH/ali-fareed/rlottie.git"
+
+          git submodule update --init --recursive
+
+      - name: Select Xcode
+        run: |
+          set -e
+
+          XCODE_APP=$(find /Applications \
+            -maxdepth 1 \
+            -type d \
+            -name "Xcode*26*.app" \
+            -print -quit)
+
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+
+          echo "Selected Xcode:"
+          xcodebuild -version
+
+          echo "Selected SDK:"
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Prepare Verification Signing
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+
+          CONFIG="build-system/appstore-configuration.json"
+          SOURCE_SIGNING="$PWD/build-system/fake-codesigning"
+          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+
+          echo "Checking official Telegram signing files..."
+
+          test -f "$CONFIG"
+          test -f "$SOURCE_SIGNING/certs/SelfSigned.p12"
+
+          PROFILE_COUNT=$(find "$SOURCE_SIGNING/profiles" \
+            -type f -name "*.mobileprovision" | wc -l | tr -d ' ')
+
+          if [ "$PROFILE_COUNT" -eq 0 ]; then
+            echo "No source provisioning profiles found."
+            exit 1
+          fi
+
+          mkdir -p "$VERIFY_SIGNING/profiles"
+          mkdir -p "$VERIFY_SIGNING/certs"
+
+          echo "Generating verification provisioning profiles..."
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            generate-verification-profiles \
+            --configurationPath="$CONFIG" \
+            --codesigningInformationPath="$SOURCE_SIGNING" \
+            --destination="$VERIFY_SIGNING/profiles"
+
+          cp "$SOURCE_SIGNING/certs/SelfSigned.p12" \
+            "$VERIFY_SIGNING/certs/SelfSigned.p12"
+
+          GENERATED_COUNT=$(find "$VERIFY_SIGNING/profiles" \
+            -type f -name "*.mobileprovision" | wc -l | tr -d ' ')
+
+          if [ "$GENERATED_COUNT" -eq 0 ]; then
+            echo "Verification profiles were not generated."
+            exit 1
+          fi
+
+          echo "Generated $GENERATED_COUNT provisioning profiles."
+
+      - name: Build Telegram IPA
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+
+          CONFIG="build-system/appstore-configuration.json"
+          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+          OUTPUT="$PWD/build_output"
+
+          mkdir -p "$OUTPUT"
+
+          echo "Starting Telegram ARM64 release build..."
+
+          echo "build --apple_generate_dsym=false" >> .bazelrc
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="$CONFIG" \
+            --codesigningInformationPath="$VERIFY_SIGNING" \
+            --buildNumber="$GITHUB_RUN_NUMBER" \
+            --configuration=release_arm64 \
+            --outputBuildArtifactsPath="$OUTPUT"
+
+          echo "Checking resulting IPA..."
+
+          test -s "$OUTPUT/Telegram.ipa"
+
+          echo "IPA BUILD SUCCESSFUL"
+
+          ls -lh "$OUTPUT/Telegram.ipa"
+
+          shasum -a 256 "$OUTPUT/Telegram.ipa"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Custom-IPA
+          path: build_output/Telegram.ipa
+          if-no-files-found: error
+          retention-days: 7
