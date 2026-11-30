@@ -17,7 +17,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: telegram-bazel-${{ runner.os }}-v3
+          key: telegram-bazel-${{ runner.os }}-v4
           restore-keys: |
             telegram-bazel-${{ runner.os }}-
 
@@ -25,6 +25,7 @@ jobs:
         run: |
           set -e
 
+          git submodule sync --recursive
           git submodule init
 
           GH="https://github.com"
@@ -38,70 +39,94 @@ jobs:
         run: |
           set -e
 
+          REQUIRED_XCODE=$(python3 -c \
+            'import json; print(json.load(open("versions.json"))["xcode"])')
+
+          echo "Required Xcode: $REQUIRED_XCODE"
+
           XCODE_APP=$(find /Applications \
             -maxdepth 1 \
             -type d \
-            -name "Xcode*26*.app" \
-            -print -quit)
+            -name "Xcode*${REQUIRED_XCODE%.*}*.app" \
+            -print | sort -V | tail -n 1)
 
-          if [ -n "$XCODE_APP" ]; then
-            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          if [ -z "$XCODE_APP" ]; then
+            echo "Matching Xcode not found. Selecting available Xcode."
+
+            XCODE_APP=$(find /Applications \
+              -maxdepth 1 \
+              -type d \
+              -name "Xcode*.app" \
+              -print | sort -V | tail -n 1)
           fi
 
-          echo "Selected Xcode:"
-          xcodebuild -version
+          if [ -z "$XCODE_APP" ]; then
+            echo "No Xcode installation found."
+            exit 1
+          fi
 
-          echo "Selected SDK:"
+          echo "Selected: $XCODE_APP"
+
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+
+          xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Prepare Verification Signing
-        env:
-          PYTHONUNBUFFERED: "1"
+      - name: Validate Official Signing Files
         run: |
           set -euo pipefail
 
+          SIGNING_DIR="build-system/fake-codesigning"
           CONFIG="build-system/appstore-configuration.json"
-          SOURCE_SIGNING="$PWD/build-system/fake-codesigning"
-          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
 
-          echo "Checking official Telegram signing files..."
+          echo "Checking configuration..."
 
           test -f "$CONFIG"
-          test -f "$SOURCE_SIGNING/certs/SelfSigned.p12"
+          test -d "$SIGNING_DIR/profiles"
+          test -d "$SIGNING_DIR/certs"
 
-          PROFILE_COUNT=$(find "$SOURCE_SIGNING/profiles" \
-            -type f -name "*.mobileprovision" | wc -l | tr -d ' ')
+          PROFILE_COUNT=$(find "$SIGNING_DIR/profiles" \
+            -maxdepth 1 -type f \
+            -name "*.mobileprovision" | wc -l | tr -d ' ')
 
-          if [ "$PROFILE_COUNT" -eq 0 ]; then
-            echo "No source provisioning profiles found."
+          CERT_COUNT=$(find "$SIGNING_DIR/certs" \
+            -maxdepth 1 -type f \
+            \( -name "*.p12" -o -name "*.cer" \) \
+            | wc -l | tr -d ' ')
+
+          echo "Profiles: $PROFILE_COUNT"
+          echo "Certificates: $CERT_COUNT"
+
+          if [ "$PROFILE_COUNT" -eq 0 ] || [ "$CERT_COUNT" -eq 0 ]; then
+            echo "Official signing files are missing."
             exit 1
           fi
 
-          mkdir -p "$VERIFY_SIGNING/profiles"
-          mkdir -p "$VERIFY_SIGNING/certs"
+          echo "Checking provisioning profile signatures..."
 
-          echo "Generating verification provisioning profiles..."
+          for PROFILE in "$SIGNING_DIR"/profiles/*.mobileprovision; do
+            [ -f "$PROFILE" ] || continue
 
-          python3 -u build-system/Make/Make.py \
-            --overrideXcodeVersion \
-            --cacheDir="$HOME/telegram-bazel-cache" \
-            generate-verification-profiles \
-            --configurationPath="$CONFIG" \
-            --codesigningInformationPath="$SOURCE_SIGNING" \
-            --destination="$VERIFY_SIGNING/profiles"
+            echo "Checking: $(basename "$PROFILE")"
 
-          cp "$SOURCE_SIGNING/certs/SelfSigned.p12" \
-            "$VERIFY_SIGNING/certs/SelfSigned.p12"
+            openssl smime \
+              -inform DER \
+              -verify \
+              -noverify \
+              -in "$PROFILE" \
+              -out /dev/null
+          done
 
-          GENERATED_COUNT=$(find "$VERIFY_SIGNING/profiles" \
-            -type f -name "*.mobileprovision" | wc -l | tr -d ' ')
+          echo "All original provisioning profiles passed."
 
-          if [ "$GENERATED_COUNT" -eq 0 ]; then
-            echo "Verification profiles were not generated."
-            exit 1
-          fi
+      - name: Import Official Certificates
+        run: |
+          set -e
 
-          echo "Generated $GENERATED_COUNT provisioning profiles."
+          python3 -u build-system/Make/ImportCertificates.py \
+            --path build-system/fake-codesigning/certs
+
+          echo "Certificate import completed."
 
       - name: Build Telegram IPA
         env:
@@ -110,30 +135,32 @@ jobs:
           set -euo pipefail
 
           CONFIG="build-system/appstore-configuration.json"
-          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+          SIGNING_DIR="build-system/fake-codesigning"
           OUTPUT="$PWD/build_output"
 
           mkdir -p "$OUTPUT"
 
-          echo "Starting Telegram ARM64 release build..."
-
-          echo "build --apple_generate_dsym=false" >> .bazelrc
+          echo "================================"
+          echo "Starting Telegram iOS build"
+          echo "================================"
 
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath="$CONFIG" \
-            --codesigningInformationPath="$VERIFY_SIGNING" \
+            --codesigningInformationPath="$SIGNING_DIR" \
             --buildNumber="$GITHUB_RUN_NUMBER" \
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$OUTPUT"
 
-          echo "Checking resulting IPA..."
+          echo "================================"
+          echo "Checking IPA"
+          echo "================================"
 
           test -s "$OUTPUT/Telegram.ipa"
 
-          echo "IPA BUILD SUCCESSFUL"
+          echo "BUILD COMPLETED SUCCESSFULLY"
 
           ls -lh "$OUTPUT/Telegram.ipa"
 
