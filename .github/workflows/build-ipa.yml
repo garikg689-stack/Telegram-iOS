@@ -17,7 +17,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: telegram-bazel-${{ runner.os }}-v5
+          key: telegram-bazel-${{ runner.os }}-v6
           restore-keys: |
             telegram-bazel-${{ runner.os }}-
 
@@ -51,8 +51,6 @@ jobs:
             exit 1
           fi
 
-          echo "Selected Xcode: $XCODE_APP"
-
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
 
           xcodebuild -version
@@ -68,14 +66,12 @@ jobs:
           test -f "$SIGNING/certs/SelfSigned.p12"
           test -d "$SIGNING/profiles"
 
-          echo "Original profiles:"
+          echo "Available original profiles:"
           ls -lh "$SIGNING/profiles"
 
-      - name: Fix Verification Profile Expiration
+      - name: Patch Verification Profile Generator
         run: |
           set -euo pipefail
-
-          echo "Patching Telegram verification profile generator..."
 
           python3 - <<'PY'
           from pathlib import Path
@@ -83,36 +79,46 @@ jobs:
           path = Path("build-system/Make/GenerateProfiles.py")
           source = path.read_text()
 
-          import_marker = "import plistlib\n"
-          if "import datetime\n" not in source:
-              source = source.replace(
-                  import_marker,
-                  import_marker + "import datetime\n",
-                  1
-              )
+          if "TELEGRAM_VERIFY_PROFILE_EXPIRATION_PATCH" not in source:
 
-          needle = """    parsed_plist = run_executable_with_output('security', arguments=['cms', '-D', '-i', source], check_result=True)
-          """
-
-          replacement = needle + """    profile_data = plistlib.loads(parsed_plist.encode('utf-8'))
-          now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
-          profile_data['ExpirationDate'] = now_utc + datetime.timedelta(days=365)
-          parsed_plist = plistlib.dumps(profile_data, fmt=plistlib.FMT_XML).decode('utf-8')
-          """
-
-          if "profile_data['ExpirationDate']" not in source:
-              if needle not in source:
-                  raise SystemExit(
-                      "Could not find expected profile parsing code. "
-                      "Telegram source has changed."
+              if "import datetime\n" not in source:
+                  source = source.replace(
+                      "import base64\n",
+                      "import base64\nimport datetime\n",
+                      1
                   )
 
-              source = source.replace(needle, replacement, 1)
+              needle = (
+                  "    parsed_plist = run_executable_with_output("
+                  "'security', arguments=['cms', '-D', '-i', source], "
+                  "check_result=True)\n"
+              )
 
+              if needle not in source:
+                  raise SystemExit(
+                      "Cannot locate process_provisioning_profile "
+                      "in GenerateProfiles.py"
+                  )
+
+              injected = needle + (
+                  "    # TELEGRAM_VERIFY_PROFILE_EXPIRATION_PATCH\n"
+                  "    profile_data = plistlib.loads(parsed_plist.encode('utf-8'))\n"
+                  "    profile_data['ExpirationDate'] = "
+                  "datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) "
+                  "+ datetime.timedelta(days=365)\n"
+                  "    parsed_plist = plistlib.dumps("
+                  "profile_data, fmt=plistlib.FMT_XML).decode('utf-8')\n"
+              )
+
+              source = source.replace(needle, injected, 1)
+
+          compile(source, str(path), "exec")
           path.write_text(source)
 
-          print("Verification profile expiration patch applied.")
+          print("Generator patched and Python syntax verified.")
           PY
+
+          python3 -m py_compile build-system/Make/GenerateProfiles.py
 
       - name: Generate Verification Profiles
         env:
@@ -127,7 +133,7 @@ jobs:
           mkdir -p "$VERIFY_SIGNING/profiles"
           mkdir -p "$VERIFY_SIGNING/certs"
 
-          echo "Generating fresh verification profiles..."
+          echo "Generating verification provisioning profiles..."
 
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
@@ -144,7 +150,7 @@ jobs:
           echo "Generated profiles:"
           ls -lh "$VERIFY_SIGNING/profiles"
 
-      - name: Validate Generated Profiles
+      - name: Validate Verification Profiles
         run: |
           set -euo pipefail
 
@@ -161,9 +167,11 @@ jobs:
           profiles = list(directory.glob("*.mobileprovision"))
 
           if not profiles:
-              raise SystemExit("No verification profiles generated.")
+              raise SystemExit("No profiles generated.")
 
-          now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          now = datetime.datetime.now(
+              datetime.timezone.utc
+          ).replace(tzinfo=None)
 
           for profile in profiles:
               raw = subprocess.check_output([
@@ -178,14 +186,14 @@ jobs:
                       datetime.timezone.utc
                   ).replace(tzinfo=None)
 
-              print(f"{profile.name}: expires {expiry}")
+              print(f"{profile.name}: {expiry}")
 
               if expiry <= now:
                   raise SystemExit(
-                      f"Profile still expired: {profile.name}"
+                      f"Profile is expired: {profile.name}"
                   )
 
-          print(f"All {len(profiles)} profiles have future expiration dates.")
+          print("All verification profiles have valid future dates.")
           PY
 
       - name: Import Verification Certificate
@@ -197,7 +205,7 @@ jobs:
           python3 -u build-system/Make/ImportCertificates.py \
             --path "$VERIFY_SIGNING/certs"
 
-          echo "Certificate imported."
+          echo "Certificate import completed."
 
       - name: Build Telegram IPA
         env:
@@ -212,13 +220,12 @@ jobs:
           mkdir -p "$OUTPUT"
 
           echo "================================"
-          echo "BUILDING TELEGRAM IOS"
+          echo "TELEGRAM IOS RELEASE BUILD"
           echo "================================"
 
-          echo "Xcode:"
           xcodebuild -version
 
-          echo "Build configuration: release_arm64"
+          echo "Building ARM64..."
 
           echo "build --apple_generate_dsym=false" >> .bazelrc
 
@@ -232,17 +239,16 @@ jobs:
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$OUTPUT"
 
-          echo "================================"
-          echo "CHECKING IPA"
-          echo "================================"
+          echo "Checking IPA..."
 
           test -s "$OUTPUT/Telegram.ipa"
 
-          ls -lh "$OUTPUT/Telegram.ipa"
-
-          shasum -a 256 "$OUTPUT/Telegram.ipa"
-
+          echo "================================"
           echo "BUILD COMPLETED SUCCESSFULLY"
+          echo "================================"
+
+          ls -lh "$OUTPUT/Telegram.ipa"
+          shasum -a 256 "$OUTPUT/Telegram.ipa"
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
