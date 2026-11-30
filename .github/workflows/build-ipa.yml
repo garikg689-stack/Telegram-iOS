@@ -1,4 +1,5 @@
-name: Build Custom Telegram IPA
+
+name: Build Telegram Test IPA
 
 on:
   workflow_dispatch:
@@ -11,109 +12,360 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: custom-build
 
       - name: Cache Bazel
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-cache-${{ runner.os }}-v1
+          key: telegram-test-bazel-${{ runner.os }}-v1
           restore-keys: |
-            bazel-cache-${{ runner.os }}-
+            telegram-test-bazel-${{ runner.os }}-
 
       - name: Initialize Submodules
         run: |
           set -euo pipefail
+
+          git submodule sync --recursive
           git submodule init
+
           GH="https://github.com"
+
           git config submodule.submodules/TgVoipWebrtc/tgcalls.url "$GH/ali-fareed/tgcalls.git"
           git config submodule.submodules/rlottie/rlottie.url "$GH/ali-fareed/rlottie.git"
+
           git submodule update --init --recursive
 
       - name: Select Xcode
         run: |
           set -euo pipefail
-          XCODE_APP=$(find /Applications -maxdepth 1 -type d -name "Xcode*26*.app" -print | sort -V | tail -n 1)
-          if [ -z "$XCODE_APP" ]; then
-            echo "Xcode 26 not found."
-            ls -d /Applications/Xcode*.app
-            exit 1
+
+          XCODE_APP=$(find /Applications \
+            -maxdepth 1 \
+            -type d \
+            -name "Xcode*26*.app" \
+            -print | sort -V | tail -n 1)
+
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           fi
-          echo "Selected Xcode: $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+
+          echo "Selected Xcode:"
           xcodebuild -version
+
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Check Signing Files
-        run: |
-          set -euo pipefail
-          SIGNING="build-system/fake-codesigning"
-          test -f build-system/appstore-configuration.json
-          test -f build-system/AppleWWDRCAG3.cer
-          test -d "$SIGNING/profiles"
-          test -d "$SIGNING/certs"
-          test -f "$SIGNING/certs/SelfSigned.p12"
-          ls -lh "$SIGNING/profiles"
-          ls -lh "$SIGNING/certs"
-
-      - name: Patch Verification Profile Generator
-        run: |
-          set -euo pipefail
-          python3 -c 'import datetime; from pathlib import Path; p=Path("build-system/Make/GenerateProfiles.py"); s=p.read_text(); s="import datetime\n"+s if "import datetime" not in s else s; n="    parsed_plist = run_executable_with_output(\x27security\x27, arguments=[\x27cms\x27, \x27-D\x27, \x27-i\x27, source], check_result=True)\n"; assert n in s, "Needle not found"; r=n+"    d = plistlib.loads(parsed_plist.encode(\x27utf-8\x27))\n    d[\x27ExpirationDate\x27] = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=365)\n    parsed_plist = plistlib.dumps(d, fmt=plistlib.FMT_XML).decode(\x27utf-8\x27)\n"; s=s.replace(n,r,1); compile(s,str(p),"exec"); p.write_text(s); print("Patched OK")'
-
-      - name: Import Signing Certificates
-        run: |
-          set -euo pipefail
-          SIGNING="build-system/fake-codesigning"
-          python3 -u build-system/Make/ImportCertificates.py --path "$SIGNING/certs"
-          security find-identity -v -p codesigning
-          security find-identity -v -p codesigning | grep -Fq "Apple Distribution: Telegram FZ-LLC (C67CF9S4VU)"
-
-      - name: Generate Verification Profiles
+      - name: Generate Local Test Certificate
         env:
           PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
-          CONFIG="build-system/appstore-configuration.json"
-          SOURCE_SIGNING="$PWD/build-system/fake-codesigning"
-          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
-          mkdir -p "$VERIFY_SIGNING/profiles" "$VERIFY_SIGNING/certs"
-          python3 -u build-system/Make/Make.py \
-            --overrideXcodeVersion \
-            --cacheDir="$HOME/telegram-bazel-cache" \
-            generate-verification-profiles \
-            --configurationPath="$CONFIG" \
-            --codesigningInformationPath="$SOURCE_SIGNING" \
-            --destination="$VERIFY_SIGNING/profiles"
-          cp -R "$SOURCE_SIGNING/certs/." "$VERIFY_SIGNING/certs/"
-          ls -lh "$VERIFY_SIGNING/profiles"
+
+          SIGNING="$RUNNER_TEMP/telegram-local-signing"
+
+          mkdir -p "$SIGNING/profiles"
+          mkdir -p "$SIGNING/certs"
+
+          IDENTITY="Telegram Local Verification"
+
+          cat > "$RUNNER_TEMP/test-cert.cnf" <<'EOF'
+          [req]
+          prompt = no
+          default_bits = 2048
+          default_md = sha256
+          distinguished_name = dn
+          x509_extensions = codesign
+
+          [dn]
+          CN = Telegram Local Verification
+          OU = 0000000000
+          O = Telegram Local Test
+          C = FI
+
+          [codesign]
+          basicConstraints = critical,CA:TRUE
+          keyUsage = critical,digitalSignature,keyCertSign,cRLSign
+          extendedKeyUsage = codeSigning
+          subjectKeyIdentifier = hash
+          authorityKeyIdentifier = keyid:always
+          EOF
+
+          openssl req \
+            -new \
+            -x509 \
+            -nodes \
+            -days 365 \
+            -config "$RUNNER_TEMP/test-cert.cnf" \
+            -keyout "$RUNNER_TEMP/test.key" \
+            -out "$RUNNER_TEMP/test.pem"
+
+          openssl x509 \
+            -in "$RUNNER_TEMP/test.pem" \
+            -outform DER \
+            -out "$RUNNER_TEMP/test.cer"
+
+          openssl pkcs12 \
+            -export \
+            -inkey "$RUNNER_TEMP/test.key" \
+            -in "$RUNNER_TEMP/test.pem" \
+            -out "$SIGNING/certs/TelegramLocalVerification.p12" \
+            -name "$IDENTITY" \
+            -passout pass:
+
+          echo "Local certificate and PKCS12 created."
+
+          KEYCHAIN="$RUNNER_TEMP/telegram-test.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+
+          security create-keychain \
+            -p "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN"
+
+          security set-keychain-settings \
+            -lut 21600 "$KEYCHAIN"
+
+          security unlock-keychain \
+            -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          security import \
+            "$SIGNING/certs/TelegramLocalVerification.p12" \
+            -k "$KEYCHAIN" \
+            -P "" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+
+          security add-trusted-cert \
+            -r trustRoot \
+            -p codeSign \
+            -k "$KEYCHAIN" \
+            "$RUNNER_TEMP/test.cer"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN"
+
+          DEFAULT_KEYCHAIN=$(security default-keychain -d user | tr -d '"')
+
+          security list-keychains -d user -s \
+            "$KEYCHAIN" \
+            "$DEFAULT_KEYCHAIN" \
+            /Library/Keychains/System.keychain
+
+          security default-keychain -d user -s "$KEYCHAIN"
+
+          echo "Checking local signing identity..."
+
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+          if ! security find-identity -v -p codesigning "$KEYCHAIN" \
+            | grep -Fq "$IDENTITY"; then
+            echo "Local test identity was not imported."
+            exit 1
+          fi
+
+          echo "Local signing identity is ready."
+
+      - name: Generate Test Provisioning Profiles
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -euo pipefail
+
+          CONFIG="build-system/template_minimal_development_configuration.json"
+
+          PROFILES="$RUNNER_TEMP/telegram-local-signing/profiles"
+
+          TEAM_ID="0000000000"
+          BUNDLE_ID="org.qarikg689.Telegram"
+
+          python3 - "$PROFILES" \
+            "$RUNNER_TEMP/test.pem" \
+            "$RUNNER_TEMP/test.key" \
+            "$RUNNER_TEMP/test.cer" <<'PY'
+          import sys
+          import uuid
+          import plistlib
+          import datetime
+          import subprocess
+          from pathlib import Path
+
+          profiles_dir = Path(sys.argv[1])
+          cert_pem = Path(sys.argv[2])
+          private_key = Path(sys.argv[3])
+          cert_der = Path(sys.argv[4]).read_bytes()
+
+          team = "0000000000"
+          bundle = "org.qarikg689.Telegram"
+
+          now = datetime.datetime.now(
+              datetime.timezone.utc
+          ).replace(tzinfo=None)
+
+          expiration = now + datetime.timedelta(days=365)
+
+          names = {
+              "Telegram": "",
+              "Share": ".Share",
+              "Widget": ".Widget",
+              "NotificationService": ".NotificationService",
+              "NotificationContent": ".NotificationContent",
+              "Intents": ".SiriIntents",
+              "BroadcastUpload": ".BroadcastUpload",
+              "WatchApp": ".watchkitapp",
+              "WatchExtension": ".watchkitapp.watchkitextension"
+          }
+
+          for name, suffix in names.items():
+
+              application_identifier = (
+                  f"{team}.{bundle}{suffix}"
+              )
+
+              entitlements = {
+                  "application-identifier": application_identifier,
+                  "com.apple.developer.team-identifier": team,
+                  "aps-environment": "development",
+                  "get-task-allow": True,
+                  "com.apple.security.application-groups": [
+                      f"group.{bundle}",
+                      f"group.{bundle}.shared"
+                  ],
+                  "keychain-access-groups": [
+                      f"{team}.{bundle}",
+                      f"{team}.{bundle}.shared"
+                  ]
+              }
+
+              profile = {
+                  "Entitlements": entitlements,
+                  "TeamIdentifier": [team],
+                  "TeamName": "Telegram Local Test",
+                  "AppIDName": name,
+                  "ApplicationIdentifierPrefix": [team],
+                  "UUID": str(uuid.uuid4()).upper(),
+                  "CreationDate": now,
+                  "ExpirationDate": expiration,
+                  "Name": name,
+                  "Platform": ["iOS"],
+                  "ProvisionsAllDevices": True,
+                  "TimeToLive": 365,
+                  "Version": 1,
+                  "DeveloperCertificates": [cert_der]
+              }
+
+              plist_path = profiles_dir / f"{name}.plist"
+              profile_path = profiles_dir / f"{name}.mobileprovision"
+
+              with plist_path.open("wb") as file:
+                  plistlib.dump(profile, file)
+
+              subprocess.run([
+                  "openssl", "smime", "-sign", "-binary",
+                  "-in", str(plist_path),
+                  "-out", str(profile_path),
+                  "-signer", str(cert_pem),
+                  "-inkey", str(private_key),
+                  "-outform", "DER",
+                  "-nodetach"
+              ], check=True)
+
+              plist_path.unlink()
+
+              print(f"Generated: {profile_path.name}")
+
+          print("All local test profiles generated.")
+          PY
+
+          echo "Checking profile signatures..."
+
+          for PROFILE in "$PROFILES"/*.mobileprovision; do
+            openssl smime \
+              -inform DER \
+              -verify \
+              -noverify \
+              -in "$PROFILE" \
+              -out /dev/null
+
+            echo "Verified: $(basename "$PROFILE")"
+          done
+
+      - name: Validate Build Configuration
+        run: |
+          set -euo pipefail
+
+          CONFIG="build-system/template_minimal_development_configuration.json"
+
+          test -f "$CONFIG"
+
+          python3 - "$CONFIG" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as file:
+              config = json.load(file)
+
+          assert config["bundle_id"] == "org.qarikg689.Telegram"
+          assert config["team_id"] == "0000000000"
+
+          print("Configuration verified.")
+          print("Bundle ID:", config["bundle_id"])
+          print("Team ID:", config["team_id"])
+          PY
 
       - name: Build Telegram IPA
         env:
           PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
-          CONFIG="build-system/appstore-configuration.json"
-          VERIFY_SIGNING="$RUNNER_TEMP/telegram-verification-codesigning"
+
+          CONFIG="build-system/template_minimal_development_configuration.json"
+
+          SIGNING="$RUNNER_TEMP/telegram-local-signing"
+
           OUTPUT="$PWD/build_output"
+
           mkdir -p "$OUTPUT"
+
+          echo "Preparing Bazel..."
+
           touch .bazelrc
+
           if ! grep -qxF "build --apple_generate_dsym=false" .bazelrc; then
             echo "build --apple_generate_dsym=false" >> .bazelrc
           fi
+
+          echo "================================"
+          echo "TELEGRAM LOCAL TEST BUILD"
+          echo "================================"
+
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath="$CONFIG" \
-            --codesigningInformationPath="$VERIFY_SIGNING" \
+            --codesigningInformationPath="$SIGNING" \
             --buildNumber="$GITHUB_RUN_NUMBER" \
-            --configuration=release_arm64 \
+            --configuration=debug_arm64 \
             --outputBuildArtifactsPath="$OUTPUT"
+
+          echo "Checking IPA..."
+
           test -s "$OUTPUT/Telegram.ipa"
+
+          echo "================================"
+          echo "IPA GENERATED SUCCESSFULLY"
+          echo "================================"
+
           ls -lh "$OUTPUT/Telegram.ipa"
+
+          shasum -a 256 "$OUTPUT/Telegram.ipa"
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Telegram-Custom-IPA
+          name: Telegram-Local-Test-IPA
           path: build_output/Telegram.ipa
+          if-no-files-found: error
+          retention-days: 7
