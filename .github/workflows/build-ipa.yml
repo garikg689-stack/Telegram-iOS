@@ -66,21 +66,38 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Removing extensions & provisioning_profile from ios_application only..."
+          echo "STEP 2: Stripping all extensions and provisioning from Telegram/BUILD..."
           python3 -c '
-          import re
           with open("Telegram/BUILD", "r") as f:
-              b = f.read()
+              lines = f.readlines()
 
-          b = re.sub(r"extensions\s*=\s*\[[^\]]*\]", "extensions = []", b, flags=re.S)
-          b = b.replace("provisioning_profile = \":Telegram_xcode_profile\",", "")
-          b = b.replace("provisioning_profile = \":Telegram_profile\",", "")
+          ext_keywords = [
+              "ShareExtension",
+              "WidgetExtension",
+              "NotificationServiceExtension",
+              "NotificationContentExtension",
+              "SiriIntentsExtension",
+              "BroadcastUploadExtension",
+              "provisioning_profile = \":Telegram_xcode_profile\"",
+              "provisioning_profile = \":Telegram_profile\"",
+          ]
+
+          new_lines = []
+          for line in lines:
+              # Keep target definitions like name = "ShareExtension", only remove references ":ShareExtension"
+              if any(f":{kw}" in line for kw in ext_keywords[:6]):
+                  print("Removing extension ref:", line.strip())
+                  continue
+              if any(kw in line for kw in ext_keywords[6:]):
+                  print("Removing profile ref:", line.strip())
+                  continue
+              new_lines.append(line)
+
           with open("Telegram/BUILD", "w") as f:
-              f.write(b)
-          print("Patched Telegram/BUILD successfully")
+              f.writelines(new_lines)
           '
 
-          echo "STEP 3: Starting Make.py build without provisioning..."
+          echo "STEP 3: Building Telegram IPA..."
           python3 build-system/Make/Make.py \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
