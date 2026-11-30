@@ -66,14 +66,15 @@ jobs:
               subprocess.run(["openssl", "smime", "-sign", "-in", "fake.plist", "-out", f"fake-codesigning/profiles/{k}.mobileprovision", "-signer", "fake.pem", "-inkey", "fake.key", "-outform", "DER", "-nodetach"], check=True)
           '
 
-          echo "STEP 2: Removing extensions & provisioning profiles from Telegram/BUILD..."
+          echo "STEP 2: Removing extensions & provisioning_profile from ios_application only..."
           python3 -c '
           import re
           with open("Telegram/BUILD", "r") as f:
               b = f.read()
 
           b = re.sub(r"extensions\s*=\s*\[[^\]]*\]", "extensions = []", b, flags=re.S)
-          b = re.sub(r"provisioning_profile\s*=\s*[^,\n]+,", "", b)
+          b = b.replace("provisioning_profile = \":Telegram_xcode_profile\",", "")
+          b = b.replace("provisioning_profile = \":Telegram_profile\",", "")
           with open("Telegram/BUILD", "w") as f:
               f.write(b)
           print("Patched Telegram/BUILD successfully")
